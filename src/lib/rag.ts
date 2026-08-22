@@ -1,7 +1,6 @@
-import type { Chapter, Chunk, ParsedTocResult, TopicNode } from "./types-helpers";
+import type { Chapter, Chunk, TopicNode } from "./types";
 import type { ParsedDoc } from "./parse";
 
-export type { ParsedTocResult };
 
 const CHUNK_CHARS = 1100;
 const OVERLAP = 150;
