@@ -14,7 +14,7 @@ export type TopicNode = {
   chapterTitle: string;
   /** true when this node is the chapter itself (no subsections) */
   isChapter: boolean;
-  manual?: boolean;
+  manual?: boolean | undefined;
 };
 
 export type Chunk = {
@@ -27,7 +27,7 @@ export type Chunk = {
   chapterTitle: string | null;
   topicId: string | null;
   topicTitle: string | null;
-  embedding?: number[];
+  embedding?: number[] | undefined;
 };
 
 export type Book = {
@@ -59,7 +59,7 @@ export type Question = {
   topicId: string;
   topicTitle: string;
   chapterTitle: string;
-  options?: string[];
+  options?: string[] | undefined;
   maxScore: number;
   expectedConcepts: string[];
   context: string;
@@ -90,5 +90,5 @@ export type ChatTurn = {
   role: "user" | "assistant";
   content: string;
   topicId: string;
-  sources?: { page: number; kind: string; chapterTitle: string | null }[];
+  sources?: { page: number; kind: string; chapterTitle: string | null }[] | undefined;
 };
