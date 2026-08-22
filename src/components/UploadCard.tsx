@@ -1,0 +1,128 @@
+import { useRef, useState } from "react";
+import { FileUp, Loader2, RotateCcw, Sparkles } from "lucide-react";
+import { Panel } from "./Section";
+import { Button } from "@/components/ui/button";
+import { useBook } from "@/lib/book-store";
+import { isSupported } from "@/lib/parse";
+
+const STAGE_LABEL: Record<string, string> = {
+  reading: "Reading your book…",
+  structuring: "Finding chapters and topics…",
+  indexing: "Building your book knowledge base…",
+};
+
+export function UploadCard() {
+  const { stage, progress, error, processFile, book, reset } = useBook();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const busy = stage === "reading" || stage === "structuring" || stage === "indexing";
+
+  const handle = (file?: File | null) => {
+    if (!file) return;
+    if (!isSupported(file.name)) {
+      setLocalError(
+        "This file type isn't supported. Please upload PDF, PPT, PPTX, TXT, or Markdown.",
+      );
+      return;
+    }
+    setLocalError(null);
+    void processFile(file);
+  };
+
+  return (
+    <Panel>
+      <p className="text-sm font-semibold">Book file</p>
+
+      {busy ? (
+        <div className="mt-3 rounded-2xl bg-surface p-8 text-center">
+          <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" />
+          <p className="mt-3 font-medium">{STAGE_LABEL[stage]}</p>
+          <div className="mx-auto mt-4 h-2 w-full max-w-sm overflow-hidden rounded-full bg-background">
+            <div
+              className="h-full rounded-full bg-highlight transition-all duration-500"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Large books take a little longer — you can keep this tab open.
+          </p>
+        </div>
+      ) : book && stage === "ready" ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface p-5">
+          <div className="min-w-0">
+            <p className="truncate text-base font-semibold">{book.title}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {book.fileType.toUpperCase()} · {book.pageCount}{" "}
+              {book.fileType === "pptx" || book.fileType === "ppt" ? "slides" : "pages"} ·{" "}
+              {book.chunks.length} indexed passages ·{" "}
+              {book.hasIndex ? `${book.chapters.length} chapters detected` : "no index detected"}
+            </p>
+          </div>
+          <Button variant="outline" size="sm" className="rounded-full" onClick={reset}>
+            <RotateCcw /> Upload another
+          </Button>
+        </div>
+      ) : (
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => inputRef.current?.click()}
+          onKeyDown={(e) => e.key === "Enter" && inputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            handle(e.dataTransfer.files?.[0]);
+          }}
+          className={`mt-3 cursor-pointer rounded-2xl bg-surface p-10 text-center transition-colors ${
+            dragging ? "ring-2 ring-highlight" : "hover:bg-accent"
+          }`}
+        >
+          <FileUp className="mx-auto h-6 w-6 text-muted-foreground" />
+          <p className="mt-3 font-semibold">
+            Choose a PDF, PowerPoint, TXT or Markdown file
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Text-based PDFs and PowerPoint decks work best
+          </p>
+        </div>
+      )}
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".pdf,.ppt,.pptx,.txt,.md,.markdown"
+        className="hidden"
+        onChange={(e) => handle(e.target.files?.[0])}
+      />
+
+      {(localError || error) && !busy ? (
+        <div className="mt-4 rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
+          <p className="font-medium text-destructive">{localError ?? error}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-3 rounded-full"
+            onClick={() => inputRef.current?.click()}
+          >
+            Try another file
+          </Button>
+        </div>
+      ) : null}
+
+      {!book && !busy ? (
+        <p className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
+          <Sparkles className="h-3.5 w-3.5" />
+          Business, marketing, programming, maths, science, finance, psychology — any
+          text-based subject works.
+        </p>
+      ) : null}
+    </Panel>
+  );
+}
