@@ -127,11 +127,11 @@ export const generateQuestions = createServerFn({ method: "POST" })
     }[data.difficulty];
 
     const system = `You write assessments strictly grounded in provided book excerpts.
-Return ONLY JSON: {"questions":[{"topicId":string,"prompt":string,"type":"conceptual"|"application"|"scenario"|"aptitude"|"analytical"|"mcq","options":[string]|null,"expectedConcepts":[string],"maxScore":number}]}
+Return ONLY JSON: {"questions":[{"topicId":string,"prompt":string,"type":"conceptual"|"application"|"scenario"|"aptitude"|"analytical"|"mcq","difficulty":"easy"|"medium"|"difficult","options":[string]|null,"expectedConcepts":[string],"maxScore":number}]}
 Rules:
 - Exactly ${data.count} questions, spread across the provided topics.
 - Every question must be answerable from that topic's excerpts. Never write generic questions.
-- Difficulty: ${data.difficulty.toUpperCase()} — ${diffSpec}. The actual cognitive load must match, not just the wording.
+- The requested level is ${data.difficulty.toUpperCase()} — ${diffSpec}. About 70% of questions must sit exactly at this level; the rest may sit one level below or above it for calibration. Report each question's own "difficulty". The actual cognitive load must match the label, not just the wording.
 - Mix types: conceptual, application, real-world scenario, analytical, and aptitude/calculation questions when the excerpts contain formulas, numbers or quantitative reasoning. Use "mcq" for at most a quarter of the questions, and then supply exactly 4 options.
 - "expectedConcepts": 2-4 short concept phrases a strong answer should demonstrate.
 - "maxScore": 5 for easy, 8 for medium, 12 for difficult questions.
@@ -156,6 +156,7 @@ ${data.topics
           topicId: string;
           prompt: string;
           type: string;
+          difficulty: "easy" | "medium" | "difficult";
           options: string[] | null;
           expectedConcepts: string[];
           maxScore: number;
