@@ -212,18 +212,29 @@ export const loadBook = createServerFn({ method: "GET" })
       .eq("book_id", data.bookId)
       .order("sort_order");
 
-    const chunks: unknown[] = [];
+    type ChunkRow = {
+      id: string;
+      text: string;
+      page: number | null;
+      kind: string;
+      chapter_title: string | null;
+      topic_id: string | null;
+      topic_title: string | null;
+      embedding: string | null;
+      sort_order: number;
+    };
+    const chunks: ChunkRow[] = [];
     const PAGE = 1000;
     for (let from = 0; ; from += PAGE) {
-      const { data, error: cErr } = await db
+      const { data: rows, error: cErr } = await db
         .from("book_chunks")
         .select("id, text, page, kind, chapter_title, topic_id, topic_title, embedding, sort_order")
         .eq("book_id", data.bookId)
         .order("sort_order")
         .range(from, from + PAGE - 1);
       if (cErr) throw new Error(cErr.message);
-      chunks.push(...(data ?? []));
-      if (!data || data.length < PAGE) break;
+      chunks.push(...((rows ?? []) as ChunkRow[]));
+      if (!rows || rows.length < PAGE) break;
     }
 
     return { book, topics: topics ?? [], chunks };
