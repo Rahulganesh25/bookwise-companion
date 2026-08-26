@@ -9,7 +9,7 @@ export type ParsedDoc = {
   fileType: string;
 };
 
-export class ParseError extends Message {}
+export class ParseError extends Error {}
 
 const SUPPORTED = [
   "pdf",
