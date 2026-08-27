@@ -25,8 +25,8 @@ export function Brand({
       className={cn("flex items-center gap-2.5 no-underline", className)}
     >
       <Logo />
-      <span className="text-xl leading-none tracking-tight">
-        Book<span className="font-semibold text-highlight-ink">Cognitio</span>
+      <span className="text-xl leading-none tracking-tight text-foreground">
+        Book<span className="italic">Cognitio</span>
       </span>
     </Link>
   );
