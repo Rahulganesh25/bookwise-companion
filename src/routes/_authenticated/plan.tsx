@@ -34,9 +34,46 @@ export const Route = createFileRoute("/_authenticated/plan")({
 function PlanPage() {
   const { profile } = useAuth();
   const currentId = profile?.plan ?? "free";
+  const { openCheckout, closeCheckout, isOpen, checkoutElement } = useStripeCheckout();
+  const [error, setError] = useState<string | null>(null);
+  const [portalLoading, setPortalLoading] = useState(false);
+
+  const startCheckout = (planId: string) => {
+    setError(null);
+    const priceId = PLAN_PRICE_IDS[planId];
+    if (!priceId) return;
+    try {
+      openCheckout({
+        priceId,
+        returnUrl: `${window.location.origin}/plan?checkout=complete`,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Checkout is unavailable right now.");
+    }
+  };
+
+  const openPortal = async () => {
+    setError(null);
+    setPortalLoading(true);
+    try {
+      const result = await createPortalSession({
+        data: {
+          returnUrl: `${window.location.origin}/plan`,
+          environment: getStripeEnvironment(),
+        },
+      });
+      if ("error" in result) throw new Error(result.error);
+      window.open(result.url, "_blank");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not open billing settings.");
+    } finally {
+      setPortalLoading(false);
+    }
+  };
 
   return (
     <AppShell>
+      <PaymentTestModeBanner />
       <PageHead
         eyebrow="Billing"
         title="Your plan"
