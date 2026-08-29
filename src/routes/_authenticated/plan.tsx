@@ -1,13 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Check, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useCallback } from "react";
 import { AppShell, PageHead } from "@/components/AppShell";
-import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
-import { useStripeCheckout } from "@/hooks/useStripeCheckout";
+import { useRazorpayCheckout } from "@/hooks/useRazorpayCheckout";
 import { useAuth } from "@/lib/auth";
-import { PLANS } from "@/lib/plans";
-import { PLAN_PRICE_IDS, getStripeEnvironment } from "@/lib/stripe";
-import { createPortalSession } from "@/lib/payments.functions";
+import { PLANS, type PlanId } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/plan")({
@@ -32,58 +29,39 @@ export const Route = createFileRoute("/_authenticated/plan")({
 });
 
 function PlanPage() {
-  const { profile } = useAuth();
+  const { profile, user, refreshProfile } = useAuth();
   const currentId = profile?.plan ?? "free";
-  const { openCheckout, closeCheckout, isOpen, checkoutElement } = useStripeCheckout();
-  const [error, setError] = useState<string | null>(null);
-  const [portalLoading, setPortalLoading] = useState(false);
 
-  const startCheckout = (planId: string) => {
-    setError(null);
-    const priceId = PLAN_PRICE_IDS[planId];
-    if (!priceId) return;
-    try {
-      openCheckout({
-        priceId,
-        returnUrl: `${window.location.origin}/plan?checkout=complete`,
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Checkout is unavailable right now.");
-    }
-  };
+  const onSuccess = useCallback(() => {
+    void refreshProfile();
+  }, [refreshProfile]);
 
-  const openPortal = async () => {
-    setError(null);
-    setPortalLoading(true);
-    try {
-      const result = await createPortalSession({
-        data: {
-          returnUrl: `${window.location.origin}/plan`,
-          environment: getStripeEnvironment(),
-        },
-      });
-      if ("error" in result) throw new Error(result.error);
-      window.open(result.url, "_blank");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not open billing settings.");
-    } finally {
-      setPortalLoading(false);
-    }
-  };
+  const { startCheckout, loadingPlan, error } = useRazorpayCheckout({
+    onSuccess,
+    prefill: {
+      name: profile?.display_name ?? undefined,
+      email: user?.email ?? undefined,
+    },
+  });
 
   return (
     <AppShell>
-      <PaymentTestModeBanner />
+      <div className="w-full border-b border-highlight/50 bg-highlight/25 px-4 py-2 text-center text-sm text-foreground">
+        Payments run in Razorpay test mode. Use card 4111 1111 1111 1111, any future
+        expiry, CVV 123 and OTP 1234.
+      </div>
       <PageHead
         eyebrow="Billing"
         title="Your plan"
-        description="Upgrade when you want more books per month and longer tests."
+        description="Upgrade when you want more books per month and longer tests. Plans are billed monthly in INR."
       />
 
       <div className="mx-auto w-full max-w-6xl px-4 py-8">
         <div className="grid gap-4 md:grid-cols-3">
           {PLANS.map((p) => {
             const isCurrent = p.id === currentId;
+            const isFree = p.id === "free";
+            const busy = loadingPlan === p.id;
             return (
               <div
                 key={p.id}
@@ -112,16 +90,21 @@ function PlanPage() {
                   ))}
                 </ul>
                 <button
-                  disabled={isCurrent || p.id === "free"}
-                  onClick={() => startCheckout(p.id)}
+                  disabled={isFree || busy}
+                  onClick={() => void startCheckout(p.id as PlanId)}
                   className={cn(
-                    "mt-6 rounded-xl px-4 py-2.5 text-sm font-medium",
-                    isCurrent || p.id === "free"
+                    "mt-6 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium",
+                    isFree
                       ? "cursor-default border border-border bg-secondary text-muted-foreground"
-                      : "bg-primary text-primary-foreground hover:opacity-90",
+                      : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-60",
                   )}
                 >
-                  {isCurrent ? "You're on this plan" : p.id === "free" ? "Included" : p.cta}
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  {isFree
+                    ? "Included"
+                    : isCurrent
+                      ? "Renew for another month"
+                      : p.cta}
                 </button>
               </div>
             );
@@ -134,32 +117,14 @@ function PlanPage() {
           </p>
         ) : null}
 
-        {isOpen ? (
-          <div className="mt-8">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-xl">Complete your upgrade</h2>
-              <button
-                onClick={closeCheckout}
-                className="rounded-full border border-border px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary"
-              >
-                Cancel
-              </button>
-            </div>
-            {checkoutElement}
-          </div>
-        ) : null}
-
-        {currentId !== "free" ? (
+        {currentId !== "free" && profile?.plan_expires_at ? (
           <div className="mt-8 rounded-2xl border border-border bg-secondary/50 p-4 text-sm text-muted-foreground">
-            Need to update your card or cancel?{" "}
-            <button
-              onClick={openPortal}
-              disabled={portalLoading}
-              className="inline-flex items-center gap-1.5 font-medium text-foreground underline"
-            >
-              {portalLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              Manage billing
-            </button>
+            Your {currentId === "reader" ? "Reader" : "Deep Reader"} access runs until{" "}
+            <span className="font-medium text-foreground">
+              {new Date(profile.plan_expires_at).toLocaleDateString()}
+            </span>
+            . Pay again any time to add another month — there is no auto-renewal, so you
+            are never charged without acting.
           </div>
         ) : null}
       </div>
