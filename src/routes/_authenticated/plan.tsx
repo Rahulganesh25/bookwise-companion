@@ -1,0 +1,95 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { Check } from "lucide-react";
+import { AppShell, PageHead } from "@/components/AppShell";
+import { useAuth } from "@/lib/auth";
+import { PLANS } from "@/lib/plans";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/_authenticated/plan")({
+  head: () => ({
+    meta: [
+      { title: "Your plan — BookCognitio" },
+      {
+        name: "description",
+        content:
+          "Review your BookCognitio plan, monthly book allowance and upgrade options.",
+      },
+      { property: "og:title", content: "Your plan — BookCognitio" },
+      {
+        property: "og:description",
+        content: "Manage your BookCognitio subscription.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: PlanPage,
+});
+
+function PlanPage() {
+  const { profile } = useAuth();
+  const currentId = profile?.plan ?? "free";
+
+  return (
+    <AppShell>
+      <PageHead
+        eyebrow="Billing"
+        title="Your plan"
+        description="Upgrade when you want more books per month and longer tests."
+      />
+
+      <div className="mx-auto w-full max-w-6xl px-4 py-8">
+        <div className="grid gap-4 md:grid-cols-3">
+          {PLANS.map((p) => {
+            const isCurrent = p.id === currentId;
+            return (
+              <div
+                key={p.id}
+                className={cn(
+                  "flex flex-col rounded-3xl border bg-card p-6",
+                  isCurrent ? "border-foreground/40 ring-1 ring-highlight/40" : "border-border",
+                )}
+              >
+                {isCurrent ? (
+                  <span className="mb-3 w-fit rounded-full bg-highlight/25 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide">
+                    Current plan
+                  </span>
+                ) : null}
+                <h2 className="text-2xl">{p.name}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{p.tagline}</p>
+                <p className="mt-5 flex items-baseline gap-1.5">
+                  <span className="text-4xl">{p.price}</span>
+                  <span className="text-sm text-muted-foreground">{p.cadence}</span>
+                </p>
+                <ul className="mt-5 flex-1 space-y-2.5 text-sm">
+                  {p.features.map((f) => (
+                    <li key={f} className="flex gap-2">
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-highlight-foreground" />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  disabled={isCurrent}
+                  className={cn(
+                    "mt-6 rounded-xl px-4 py-2.5 text-sm font-medium",
+                    isCurrent
+                      ? "cursor-default border border-border bg-secondary text-muted-foreground"
+                      : "bg-primary text-primary-foreground hover:opacity-90",
+                  )}
+                >
+                  {isCurrent ? "You're on this plan" : p.cta}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <p className="mt-6 rounded-2xl border border-border bg-secondary/50 p-4 text-sm text-muted-foreground">
+          Card payments aren't switched on yet. Once checkout is connected, these
+          buttons will take you straight to a secure payment page.
+        </p>
+      </div>
+    </AppShell>
+  );
+}
