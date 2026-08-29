@@ -584,3 +584,39 @@ export const getProgress = createServerFn({ method: "GET" })
       .limit(50);
     return { books: books ?? [], topics: topics ?? [], assessments: assessments ?? [] };
   });
+
+/* -------------------------------- feedback -------------------------------- */
+
+export const submitFeedback = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z
+      .object({
+        rating: z.number().int().min(1).max(5),
+        message: z.string().min(1).max(4000),
+        page: z.string().max(200).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    const { error } = await context.supabase.from("feedback").insert({
+      user_id: context.userId,
+      rating: data.rating,
+      message: data.message,
+      page: data.page ?? null,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const listMyFeedback = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data } = await context.supabase
+      .from("feedback")
+      .select("id, rating, message, created_at")
+      .eq("user_id", context.userId)
+      .order("created_at", { ascending: false })
+      .limit(5);
+    return { feedback: data ?? [] };
+  });

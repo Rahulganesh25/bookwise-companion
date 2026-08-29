@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { BookOpen, Plus, Sparkles, TrendingDown } from "lucide-react";
 import { AppShell, PageHead } from "@/components/AppShell";
+import { FeedbackCard } from "@/components/FeedbackCard";
+
 import { getDashboard, listBooks } from "@/lib/library.functions";
 import { useAuth } from "@/lib/auth";
 
@@ -159,10 +161,13 @@ function DashboardPage() {
             <p className="text-sm text-muted-foreground">Your activity will appear here.</p>
           )}
         </Card>
+
+        <FeedbackCard className="lg:col-span-3" />
       </div>
     </AppShell>
   );
 }
+
 
 function Card({
   children,

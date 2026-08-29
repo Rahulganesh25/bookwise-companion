@@ -69,7 +69,22 @@ const QUESTIONS = [
     q: "How many books do you get through in a month?",
     options: ["1–2", "3–5", "6 or more"],
   },
+  {
+    key: "profession",
+    q: "Which profession are you currently in?",
+    options: [
+      "Student",
+      "Software / engineering",
+      "Sales or marketing",
+      "Founder or manager",
+      "Researcher or academic",
+      "Healthcare",
+      "Finance or law",
+      "Something else",
+    ],
+  },
 ] as const;
+
 
 function StartPage() {
   const navigate = useNavigate();
