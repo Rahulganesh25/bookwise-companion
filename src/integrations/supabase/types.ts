@@ -316,6 +316,51 @@ export type Database = {
         }
         Relationships: []
       }
+      payments: {
+        Row: {
+          amount_paise: number
+          created_at: string
+          currency: string
+          id: string
+          period_end: string | null
+          period_start: string | null
+          plan: string
+          razorpay_order_id: string
+          razorpay_payment_id: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount_paise: number
+          created_at?: string
+          currency?: string
+          id?: string
+          period_end?: string | null
+          period_start?: string | null
+          plan: string
+          razorpay_order_id: string
+          razorpay_payment_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount_paise?: number
+          created_at?: string
+          currency?: string
+          id?: string
+          period_end?: string | null
+          period_start?: string | null
+          plan?: string
+          razorpay_order_id?: string
+          razorpay_payment_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
@@ -323,6 +368,7 @@ export type Database = {
           id: string
           onboarding: Json
           plan: string
+          plan_expires_at: string | null
           plan_renews_at: string | null
           profession: string | null
           stripe_customer_id: string | null
@@ -335,6 +381,7 @@ export type Database = {
           id: string
           onboarding?: Json
           plan?: string
+          plan_expires_at?: string | null
           plan_renews_at?: string | null
           profession?: string | null
           stripe_customer_id?: string | null
@@ -347,6 +394,7 @@ export type Database = {
           id?: string
           onboarding?: Json
           plan?: string
+          plan_expires_at?: string | null
           plan_renews_at?: string | null
           profession?: string | null
           stripe_customer_id?: string | null
@@ -395,54 +443,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      }
-      subscriptions: {
-        Row: {
-          cancel_at_period_end: boolean
-          created_at: string
-          current_period_end: string | null
-          current_period_start: string | null
-          environment: string
-          id: string
-          price_id: string
-          product_id: string
-          status: string
-          stripe_customer_id: string
-          stripe_subscription_id: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          cancel_at_period_end?: boolean
-          created_at?: string
-          current_period_end?: string | null
-          current_period_start?: string | null
-          environment?: string
-          id?: string
-          price_id: string
-          product_id: string
-          status?: string
-          stripe_customer_id: string
-          stripe_subscription_id: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          cancel_at_period_end?: boolean
-          created_at?: string
-          current_period_end?: string | null
-          current_period_start?: string | null
-          environment?: string
-          id?: string
-          price_id?: string
-          product_id?: string
-          status?: string
-          stripe_customer_id?: string
-          stripe_subscription_id?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
       }
       topics: {
         Row: {
