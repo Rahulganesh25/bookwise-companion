@@ -14,6 +14,7 @@ export type Profile = {
   profession: string | null;
   onboarding: Record<string, unknown>;
   plan: "free" | "reader" | "deep_reader";
+  plan_expires_at: string | null;
 };
 
 type AuthCtx = {
@@ -35,10 +36,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadProfile = async (userId: string) => {
     const { data } = await supabase
       .from("profiles")
-      .select("id, display_name, profession, onboarding, plan")
+      .select("id, display_name, profession, onboarding, plan, plan_expires_at")
       .eq("id", userId)
       .maybeSingle();
-    setProfile((data as Profile | null) ?? null);
+    const row = (data as Profile | null) ?? null;
+    if (!row) {
+      setProfile(null);
+      return;
+    }
+    // Paid plans are month-to-month with no auto-renewal: treat an elapsed
+    // period as Free until the user pays again.
+    const expired =
+      row.plan !== "free" &&
+      (!row.plan_expires_at || new Date(row.plan_expires_at).getTime() <= Date.now());
+    setProfile(expired ? { ...row, plan: "free" } : row);
   };
 
   useEffect(() => {
