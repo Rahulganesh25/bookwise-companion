@@ -56,6 +56,17 @@ function AuthPage() {
     }
   }, [loading, session, navigate, next]);
 
+  const friendly = (raw: string) => {
+    const m = raw.toLowerCase();
+    if (m.includes("already registered") || m.includes("already been registered"))
+      return "That email already has an account — sign in instead.";
+    if (m.includes("invalid login")) return "Email or password looks wrong.";
+    if (m.includes("password")) return "Password must be at least 6 characters.";
+    if (m.includes("email not confirmed"))
+      return "Confirm your email first — use the link we sent, or resend it below.";
+    return raw;
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -73,14 +84,19 @@ function AuthPage() {
           email,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}${next ?? "/dashboard"}`,
+            emailRedirectTo: `${window.location.origin}/auth?next=${encodeURIComponent(
+              next ?? "/onboarding",
+            )}`,
             data: { full_name: name },
           },
         });
         if (error) throw error;
-        if (!data.session) {
+        if (data.session) {
+          void navigate({ to: (next ?? "/onboarding") as "/onboarding" });
+        } else {
+          setPendingConfirm(true);
           setNotice(
-            "Almost there — confirm your email address using the link we just sent.",
+            `Almost there — we sent a confirmation link to ${email}. Open it on this device and you'll land straight back in BookCognitio.`,
           );
         }
       } else {
@@ -91,11 +107,34 @@ function AuthPage() {
         if (error) throw error;
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(friendly(err instanceof Error ? err.message : "Something went wrong."));
     } finally {
       setBusy(false);
     }
   };
+
+  const resend = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth?next=${encodeURIComponent(
+            next ?? "/onboarding",
+          )}`,
+        },
+      });
+      if (error) throw error;
+      setNotice(`Confirmation link sent again to ${email}.`);
+    } catch (err) {
+      setError(friendly(err instanceof Error ? err.message : "Couldn't resend the email."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
 
   const google = async () => {
     setError(null);
