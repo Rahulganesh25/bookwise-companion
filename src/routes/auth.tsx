@@ -252,8 +252,21 @@ function AuthPage() {
               </p>
             ) : null}
             {notice ? (
-              <p className="rounded-lg bg-highlight/15 px-3 py-2 text-sm">{notice}</p>
+              <div className="rounded-lg bg-highlight/15 px-3 py-2 text-sm">
+                <p>{notice}</p>
+                {pendingConfirm ? (
+                  <button
+                    type="button"
+                    onClick={resend}
+                    disabled={busy}
+                    className="mt-2 underline disabled:opacity-60"
+                  >
+                    Resend confirmation email
+                  </button>
+                ) : null}
+              </div>
             ) : null}
+
 
             <button
               type="submit"
