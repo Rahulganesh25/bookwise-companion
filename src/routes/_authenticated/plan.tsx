@@ -112,25 +112,56 @@ function PlanPage() {
                   ))}
                 </ul>
                 <button
-                  disabled={isCurrent}
+                  disabled={isCurrent || p.id === "free"}
+                  onClick={() => startCheckout(p.id)}
                   className={cn(
                     "mt-6 rounded-xl px-4 py-2.5 text-sm font-medium",
-                    isCurrent
+                    isCurrent || p.id === "free"
                       ? "cursor-default border border-border bg-secondary text-muted-foreground"
                       : "bg-primary text-primary-foreground hover:opacity-90",
                   )}
                 >
-                  {isCurrent ? "You're on this plan" : p.cta}
+                  {isCurrent ? "You're on this plan" : p.id === "free" ? "Included" : p.cta}
                 </button>
               </div>
             );
           })}
         </div>
 
-        <p className="mt-6 rounded-2xl border border-border bg-secondary/50 p-4 text-sm text-muted-foreground">
-          Card payments aren't switched on yet. Once checkout is connected, these
-          buttons will take you straight to a secure payment page.
-        </p>
+        {error ? (
+          <p className="mt-6 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+
+        {isOpen ? (
+          <div className="mt-8">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-xl">Complete your upgrade</h2>
+              <button
+                onClick={closeCheckout}
+                className="rounded-full border border-border px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary"
+              >
+                Cancel
+              </button>
+            </div>
+            {checkoutElement}
+          </div>
+        ) : null}
+
+        {currentId !== "free" ? (
+          <div className="mt-8 rounded-2xl border border-border bg-secondary/50 p-4 text-sm text-muted-foreground">
+            Need to update your card or cancel?{" "}
+            <button
+              onClick={openPortal}
+              disabled={portalLoading}
+              className="inline-flex items-center gap-1.5 font-medium text-foreground underline"
+            >
+              {portalLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              Manage billing
+            </button>
+          </div>
+        ) : null}
       </div>
     </AppShell>
   );
