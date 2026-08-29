@@ -11,7 +11,7 @@ export const Route = createFileRoute("/pricing")({
       {
         name: "description",
         content:
-          "Simple plans for readers: start free with 2 books a month, or go further with Reader at $4.99 and Deep Reader at $9.99.",
+          "Simple plans for readers: start free with 2 books a month, or go further with Reader at ₹299 and Deep Reader at ₹599.",
       },
       { property: "og:title", content: "Pricing — BookCognitio" },
       {

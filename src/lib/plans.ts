@@ -4,6 +4,8 @@ export type Plan = {
   id: PlanId;
   name: string;
   price: string;
+  /** Amount in paise (INR smallest unit) charged per month. 0 for free. */
+  amountPaise: number;
   cadence: string;
   tagline: string;
   booksPerMonth: number;
@@ -16,7 +18,8 @@ export const PLANS: Plan[] = [
   {
     id: "free",
     name: "Free",
-    price: "$0",
+    price: "₹0",
+    amountPaise: 0,
     cadence: "forever",
     tagline: "Try the full loop on a couple of books.",
     booksPerMonth: 2,
@@ -32,7 +35,8 @@ export const PLANS: Plan[] = [
   {
     id: "reader",
     name: "Reader",
-    price: "$4.99",
+    price: "₹299",
+    amountPaise: 29900,
     cadence: "per month",
     tagline: "For people who finish what they start.",
     booksPerMonth: 10,
@@ -49,7 +53,8 @@ export const PLANS: Plan[] = [
   {
     id: "deep_reader",
     name: "Deep Reader",
-    price: "$9.99",
+    price: "₹599",
+    amountPaise: 59900,
     cadence: "per month",
     tagline: "Serious study, measured properly.",
     booksPerMonth: 30,
