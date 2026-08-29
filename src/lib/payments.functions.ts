@@ -1,125 +1,153 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import {
-  type StripeEnv,
-  createStripeClient,
-  getStripeErrorMessage,
-} from "@/lib/stripe.server";
+import { planById, type PlanId } from "@/lib/plans";
 
-type CheckoutSessionResult = { clientSecret: string } | { error: string };
-type PortalSessionResult = { url: string } | { error: string };
-
-async function resolveOrCreateCustomer(
-  stripe: ReturnType<typeof createStripeClient>,
-  options: { email?: string | undefined; userId?: string | undefined },
-): Promise<string> {
-  if (options.userId && !/^[a-zA-Z0-9_-]+$/.test(options.userId)) {
-    throw new Error("Invalid userId");
-  }
-  if (options.userId) {
-    const found = await stripe.customers.search({
-      query: `metadata['userId']:'${options.userId}'`,
-      limit: 1,
-    });
-    if (found.data.length && found.data[0]) return found.data[0].id;
-  }
-  if (options.email) {
-    const existing = await stripe.customers.list({ email: options.email, limit: 1 });
-    const customer = existing.data[0];
-    if (customer) {
-      if (options.userId && customer.metadata?.['userId'] !== options.userId) {
-        await stripe.customers.update(customer.id, {
-          metadata: { ...customer.metadata, userId: options.userId },
-        });
-      }
-      return customer.id;
+export type CreateOrderResult =
+  | {
+      orderId: string;
+      amount: number;
+      currency: string;
+      keyId: string;
+      testMode: boolean;
+      planName: string;
     }
-  }
-  const created = await stripe.customers.create({
-    ...(options.email && { email: options.email }),
-    ...(options.userId && { metadata: { userId: options.userId } }),
-  });
-  return created.id;
-}
+  | { error: string };
 
-export const createCheckoutSession = createServerFn({ method: "POST" })
+export type VerifyPaymentResult =
+  | { plan: PlanId; expiresAt: string }
+  | { error: string };
+
+const PAID_PLANS: PlanId[] = ["reader", "deep_reader"];
+
+export const createPaymentOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { priceId: string; returnUrl: string; environment: StripeEnv }) => {
-    if (!/^[a-zA-Z0-9_-]+$/.test(data.priceId)) throw new Error("Invalid priceId");
-    return data;
-  })
-  .handler(async ({ data, context }): Promise<CheckoutSessionResult> => {
+  .inputValidator((input: { planId: PlanId }) => input)
+  .handler(async ({ data, context }): Promise<CreateOrderResult> => {
     try {
-      const { userId, supabase } = context;
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      const stripe = createStripeClient(data.environment);
-
-      const prices = await stripe.prices.list({ lookup_keys: [data.priceId] });
-      const stripePrice = prices.data[0];
-      if (!stripePrice) throw new Error("Price not found");
-      const isRecurring = stripePrice.type === "recurring";
-
-      const customerId = await resolveOrCreateCustomer(stripe, {
-        email: user?.email ?? undefined,
-        userId,
+      if (!PAID_PLANS.includes(data.planId)) {
+        return { error: "That plan does not require a payment." };
+      }
+      const plan = planById(data.planId);
+      const { createRazorpayOrder, getPublicKeyId, isTestMode } = await import(
+        "@/lib/razorpay.server"
+      );
+      const order = await createRazorpayOrder({
+        amountPaise: plan.amountPaise,
+        currency: "INR",
+        receipt: `bc_${data.planId}_${Date.now()}`,
+        notes: { userId: context.userId, planId: data.planId },
       });
 
-      const base = {
-        line_items: [{ price: stripePrice.id, quantity: 1 }],
-        mode: (isRecurring ? "subscription" : "payment") as "subscription" | "payment",
-        ui_mode: "embedded_page" as const,
-        return_url: data.returnUrl,
-        customer: customerId,
-        metadata: { userId },
-        ...(isRecurring && { subscription_data: { metadata: { userId } } }),
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { error } = await supabaseAdmin.from("payments").insert({
+        user_id: context.userId,
+        plan: data.planId,
+        amount_paise: plan.amountPaise,
+        currency: "INR",
+        status: "created",
+        razorpay_order_id: order.id,
+      });
+      if (error) return { error: "Could not start checkout. Please try again." };
+
+      return {
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency,
+        keyId: getPublicKeyId(),
+        testMode: isTestMode(),
+        planName: plan.name,
       };
-
-      let session;
-      try {
-        session = await stripe.checkout.sessions.create({
-          ...base,
-          automatic_tax: { enabled: true },
-        });
-      } catch {
-        // Automatic tax needs a fully configured Stripe account; fall back so
-        // checkout still works while the account is being set up.
-        session = await stripe.checkout.sessions.create(base);
-      }
-
-      return { clientSecret: session.client_secret ?? "" };
-    } catch (error) {
-      return { error: getStripeErrorMessage(error) };
+    } catch (e) {
+      return {
+        error: e instanceof Error ? e.message : "Checkout is unavailable right now.",
+      };
     }
   });
 
-export const createPortalSession = createServerFn({ method: "POST" })
+export const verifyPayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { returnUrl?: string; environment: StripeEnv }) => data)
-  .handler(async ({ data, context }): Promise<PortalSessionResult> => {
-    const { supabase, userId } = context;
-
-    const { data: sub } = await supabase
-      .from("subscriptions")
-      .select("stripe_customer_id")
-      .eq("user_id", userId)
-      .eq("environment", data.environment)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (!sub?.stripe_customer_id) return { error: "No subscription found" };
-
+  .inputValidator(
+    (input: { orderId: string; paymentId: string; signature: string }) => input,
+  )
+  .handler(async ({ data, context }): Promise<VerifyPaymentResult> => {
     try {
-      const stripe = createStripeClient(data.environment);
-      const portal = await stripe.billingPortal.sessions.create({
-        customer: sub.stripe_customer_id,
-        ...(data.returnUrl && { return_url: data.returnUrl }),
-      });
-      return { url: portal.url };
-    } catch (error) {
-      return { error: getStripeErrorMessage(error) };
+      const { verifyPaymentSignature, fetchRazorpayPayment } = await import(
+        "@/lib/razorpay.server"
+      );
+      if (!verifyPaymentSignature(data)) {
+        return { error: "Payment could not be verified." };
+      }
+
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: row } = await supabaseAdmin
+        .from("payments")
+        .select("id, user_id, plan, amount_paise, status")
+        .eq("razorpay_order_id", data.orderId)
+        .maybeSingle();
+
+      if (!row || row.user_id !== context.userId) {
+        return { error: "We could not find that order." };
+      }
+
+      const payment = await fetchRazorpayPayment(data.paymentId);
+      if (payment.order_id !== data.orderId) {
+        return { error: "Payment does not match the order." };
+      }
+      if (!["captured", "authorized"].includes(payment.status)) {
+        return { error: "Payment has not been completed." };
+      }
+      if (payment.amount !== row.amount_paise) {
+        return { error: "Payment amount does not match the plan." };
+      }
+
+      // Extend from the current expiry when the user still has time left.
+      const { data: profile } = await supabaseAdmin
+        .from("profiles")
+        .select("plan, plan_expires_at")
+        .eq("id", context.userId)
+        .maybeSingle();
+
+      const now = Date.now();
+      const currentEnd = profile?.plan_expires_at
+        ? new Date(profile.plan_expires_at).getTime()
+        : 0;
+      const base = profile?.plan === row.plan && currentEnd > now ? currentEnd : now;
+      const periodEnd = new Date(base + 30 * 24 * 60 * 60 * 1000);
+
+      await supabaseAdmin
+        .from("payments")
+        .update({
+          status: "paid",
+          razorpay_payment_id: data.paymentId,
+          period_start: new Date(now).toISOString(),
+          period_end: periodEnd.toISOString(),
+        })
+        .eq("id", row.id);
+
+      await supabaseAdmin
+        .from("profiles")
+        .update({
+          plan: row.plan,
+          plan_expires_at: periodEnd.toISOString(),
+          plan_renews_at: periodEnd.toISOString(),
+        })
+        .eq("id", context.userId);
+
+      return { plan: row.plan as PlanId, expiresAt: periodEnd.toISOString() };
+    } catch (e) {
+      return {
+        error: e instanceof Error ? e.message : "Could not confirm the payment.",
+      };
     }
+  });
+
+export const listMyPayments = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data } = await context.supabase
+      .from("payments")
+      .select("id, plan, amount_paise, currency, status, period_end, created_at")
+      .order("created_at", { ascending: false })
+      .limit(12);
+    return data ?? [];
   });
