@@ -1,8 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Check } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
+import { useState } from "react";
 import { AppShell, PageHead } from "@/components/AppShell";
+import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
+import { useStripeCheckout } from "@/hooks/useStripeCheckout";
 import { useAuth } from "@/lib/auth";
 import { PLANS } from "@/lib/plans";
+import { PLAN_PRICE_IDS, getStripeEnvironment } from "@/lib/stripe";
+import { createPortalSession } from "@/lib/payments.functions";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/plan")({
