@@ -4,6 +4,8 @@ export type Plan = {
   id: PlanId;
   name: string;
   price: string;
+  /** Amount in paise (INR smallest unit) charged per month. 0 for free. */
+  amountPaise: number;
   cadence: string;
   tagline: string;
   booksPerMonth: number;
