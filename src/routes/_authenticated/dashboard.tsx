@@ -159,10 +159,13 @@ function DashboardPage() {
             <p className="text-sm text-muted-foreground">Your activity will appear here.</p>
           )}
         </Card>
+
+        <FeedbackCard className="lg:col-span-3" />
       </div>
     </AppShell>
   );
 }
+
 
 function Card({
   children,
