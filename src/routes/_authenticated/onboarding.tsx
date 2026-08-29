@@ -33,8 +33,11 @@ const PROFESSIONS = [
   "Sales or marketing",
   "Founder or manager",
   "Researcher or academic",
+  "Healthcare",
+  "Finance or law",
   "Something else",
 ];
+
 
 function OnboardingPage() {
   const navigate = useNavigate();
