@@ -53,6 +53,21 @@ function OnboardingPage() {
     if (profile?.display_name && !displayName) setDisplayName(profile.display_name);
   }, [profile?.display_name, displayName]);
 
+  // Prefill the profession picked during the questionnaire so it isn't asked twice.
+  useEffect(() => {
+    if (profession) return;
+    try {
+      const raw = sessionStorage.getItem("bc_onboarding");
+      const answers =
+        raw ? ((JSON.parse(raw) as { answers?: Record<string, string> }).answers ?? {}) : {};
+      const picked = answers['profession'] ?? profile?.profession ?? "";
+      if (picked) setProfession(picked);
+    } catch {
+      /* ignore */
+    }
+  }, [profession, profile?.profession]);
+
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
