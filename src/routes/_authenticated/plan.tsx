@@ -1,8 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Check } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
+import { useState } from "react";
 import { AppShell, PageHead } from "@/components/AppShell";
+import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
+import { useStripeCheckout } from "@/hooks/useStripeCheckout";
 import { useAuth } from "@/lib/auth";
 import { PLANS } from "@/lib/plans";
+import { PLAN_PRICE_IDS, getStripeEnvironment } from "@/lib/stripe";
+import { createPortalSession } from "@/lib/payments.functions";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/plan")({
@@ -29,9 +34,46 @@ export const Route = createFileRoute("/_authenticated/plan")({
 function PlanPage() {
   const { profile } = useAuth();
   const currentId = profile?.plan ?? "free";
+  const { openCheckout, closeCheckout, isOpen, checkoutElement } = useStripeCheckout();
+  const [error, setError] = useState<string | null>(null);
+  const [portalLoading, setPortalLoading] = useState(false);
+
+  const startCheckout = (planId: string) => {
+    setError(null);
+    const priceId = PLAN_PRICE_IDS[planId];
+    if (!priceId) return;
+    try {
+      openCheckout({
+        priceId,
+        returnUrl: `${window.location.origin}/plan?checkout=complete`,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Checkout is unavailable right now.");
+    }
+  };
+
+  const openPortal = async () => {
+    setError(null);
+    setPortalLoading(true);
+    try {
+      const result = await createPortalSession({
+        data: {
+          returnUrl: `${window.location.origin}/plan`,
+          environment: getStripeEnvironment(),
+        },
+      });
+      if ("error" in result) throw new Error(result.error);
+      window.open(result.url, "_blank");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not open billing settings.");
+    } finally {
+      setPortalLoading(false);
+    }
+  };
 
   return (
     <AppShell>
+      <PaymentTestModeBanner />
       <PageHead
         eyebrow="Billing"
         title="Your plan"
@@ -70,25 +112,56 @@ function PlanPage() {
                   ))}
                 </ul>
                 <button
-                  disabled={isCurrent}
+                  disabled={isCurrent || p.id === "free"}
+                  onClick={() => startCheckout(p.id)}
                   className={cn(
                     "mt-6 rounded-xl px-4 py-2.5 text-sm font-medium",
-                    isCurrent
+                    isCurrent || p.id === "free"
                       ? "cursor-default border border-border bg-secondary text-muted-foreground"
                       : "bg-primary text-primary-foreground hover:opacity-90",
                   )}
                 >
-                  {isCurrent ? "You're on this plan" : p.cta}
+                  {isCurrent ? "You're on this plan" : p.id === "free" ? "Included" : p.cta}
                 </button>
               </div>
             );
           })}
         </div>
 
-        <p className="mt-6 rounded-2xl border border-border bg-secondary/50 p-4 text-sm text-muted-foreground">
-          Card payments aren't switched on yet. Once checkout is connected, these
-          buttons will take you straight to a secure payment page.
-        </p>
+        {error ? (
+          <p className="mt-6 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+
+        {isOpen ? (
+          <div className="mt-8">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-xl">Complete your upgrade</h2>
+              <button
+                onClick={closeCheckout}
+                className="rounded-full border border-border px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary"
+              >
+                Cancel
+              </button>
+            </div>
+            {checkoutElement}
+          </div>
+        ) : null}
+
+        {currentId !== "free" ? (
+          <div className="mt-8 rounded-2xl border border-border bg-secondary/50 p-4 text-sm text-muted-foreground">
+            Need to update your card or cancel?{" "}
+            <button
+              onClick={openPortal}
+              disabled={portalLoading}
+              className="inline-flex items-center gap-1.5 font-medium text-foreground underline"
+            >
+              {portalLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              Manage billing
+            </button>
+          </div>
+        ) : null}
       </div>
     </AppShell>
   );
