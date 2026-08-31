@@ -49,6 +49,7 @@ function DashboardPage() {
         actions={
           <Link
             to="/study"
+            search={{}}
             className="flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground no-underline"
           >
             <Plus className="h-4 w-4" /> New book
