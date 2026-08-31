@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppShell, PageHead } from "@/components/AppShell";
 import { BookProvider, useBook } from "@/lib/book-store";
@@ -8,6 +9,9 @@ import { EvaluateSection } from "@/components/EvaluateSection";
 import { ResultsSection } from "@/components/ResultsSection";
 
 export const Route = createFileRoute("/_authenticated/study")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    book: typeof search['book'] === "string" ? (search['book'] as string) : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Study a book — BookCognitio" },
@@ -33,7 +37,15 @@ export const Route = createFileRoute("/_authenticated/study")({
 });
 
 function StudyPage() {
-  const { book, stage } = useBook();
+  const { book, stage, openSavedBook } = useBook();
+  const { book: bookId } = Route.useSearch();
+  const openedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!bookId || openedRef.current === bookId) return;
+    openedRef.current = bookId;
+    void openSavedBook(bookId);
+  }, [bookId, openSavedBook]);
 
   return (
     <AppShell>
@@ -42,6 +54,7 @@ function StudyPage() {
         title="Upload a book. Find out what you actually understood."
         description="PDF, Word, plain text, Markdown, EPUB and DRM-free ebook files are supported."
       />
+
 
       <div className="mx-auto w-full max-w-3xl px-4 py-8">
         <UploadCard />
