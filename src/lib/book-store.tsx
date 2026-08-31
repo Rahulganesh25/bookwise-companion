@@ -670,7 +670,7 @@ function useBookState() {
         })
         .filter(Boolean) as Evaluation["difficultyScores"];
 
-      setEvaluation({
+      const evaluationResult: Evaluation = {
         overall: Math.round((total / max) * 100),
         summary: res.summary ?? "",
         results,
@@ -680,7 +680,51 @@ function useBookState() {
         revisit: res.revisit ?? [],
         recommendations: res.recommendations ?? [],
         weakTopicIds: topicScores.filter((t) => t.percent < 65).map((t) => t.topicId),
-      });
+      };
+      setEvaluation(evaluationResult);
+
+      // Persist the graded assessment so mastery + progress update.
+      const assessmentId = assessmentIdRef.current;
+      if (assessmentId) {
+        try {
+          await runGradeAssessment({
+            data: {
+              assessmentId,
+              evaluation: {
+                overall: evaluationResult.overall,
+                summary: evaluationResult.summary,
+                understoodWell: evaluationResult.understoodWell,
+                revisit: evaluationResult.revisit,
+                recommendations: evaluationResult.recommendations,
+                topicScores: evaluationResult.topicScores,
+                difficultyScores: evaluationResult.difficultyScores.map((d) => ({
+                  difficulty: d.difficulty,
+                  percent: d.percent,
+                })),
+              },
+              answers: results.map((r) => ({
+                id: r.id,
+                answer: answers[r.id] ?? "",
+                score: r.score,
+                verdict: r.verdict,
+                whyLost: r.whyLost,
+                correctIdea: r.correctIdea,
+              })),
+            },
+          });
+          void runRecordEvent({
+            data: {
+              bookId: current.id,
+              topicId: null,
+              kind: "assessment_graded",
+              label: `Scored ${evaluationResult.overall}% on a test`,
+              meta: { questions: questions.length, difficulty },
+            },
+          }).catch(() => undefined);
+        } catch {
+          // Grading persisted-state failure shouldn't hide the user's results.
+        }
+      }
     } catch (e) {
       setTestError(
         e instanceof Error ? e.message : "Couldn't evaluate your answers.",
@@ -688,7 +732,15 @@ function useBookState() {
     } finally {
       setGrading(false);
     }
-  }, [answers, difficulty, questions, runEvaluate]);
+  }, [
+    answers,
+    difficulty,
+    questions,
+    runEvaluate,
+    runGradeAssessment,
+    runRecordEvent,
+  ]);
+
 
   const studyWeakTopics = useCallback(() => {
     if (!evaluation) return;
