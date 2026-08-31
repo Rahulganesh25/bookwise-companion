@@ -124,6 +124,8 @@ function useBookState() {
   const processFile = useCallback(
     async (file: File) => {
       setError(null);
+      setSaveError(null);
+      setSaved(false);
       setEvaluation(null);
       setQuestions([]);
       setChat([]);
@@ -181,7 +183,7 @@ function useBookState() {
             data: { texts: slice.map((c) => c.text) },
           });
           slice.forEach((c, n) => (c.embedding = vectors[n]));
-          setProgress(40 + Math.round(((i + BATCH) / chunks.length) * 58));
+          setProgress(40 + Math.round(((i + BATCH) / chunks.length) * 55));
         }
 
         const nextBook: Book = {
@@ -194,6 +196,60 @@ function useBookState() {
           chapters,
           chunks,
         };
+
+        // Persist to the user's library so it shows up in My books, the
+        // dashboard and progress.
+        setStage("saving");
+        setProgress(96);
+        try {
+          await runSaveBook({
+            data: {
+              book: {
+                id: nextBook.id,
+                title: nextBook.title,
+                fileName: nextBook.fileName,
+                fileType: nextBook.fileType,
+                pageCount: nextBook.pageCount,
+                hasIndex: nextBook.hasIndex,
+              },
+              topics: flat.map((t) => ({
+                id: t.id,
+                title: t.title,
+                chapterTitle: t.chapterTitle,
+                isChapter: t.isChapter,
+                manual: Boolean(t.manual),
+              })),
+              chunks: chunks.map((c) => ({
+                id: c.id,
+                text: c.text,
+                page: c.page,
+                kind: c.kind,
+                chapterTitle: c.chapterTitle,
+                topicId: c.topicId,
+                topicTitle: c.topicTitle,
+                embedding: c.embedding ?? null,
+              })),
+            },
+          });
+          setSaved(true);
+          void runRecordEvent({
+            data: {
+              bookId: nextBook.id,
+              topicId: null,
+              kind: "book_uploaded",
+              label: `Uploaded “${nextBook.title}”`,
+              meta: { pages: nextBook.pageCount, topics: flat.length },
+            },
+          }).catch(() => undefined);
+        } catch (e) {
+          setSaved(false);
+          setSaveError(
+            e instanceof Error
+              ? e.message
+              : "We couldn't save this book to your library.",
+          );
+        }
+
         setBook(nextBook);
         setTopics(flat);
         setProgress(100);
@@ -209,7 +265,78 @@ function useBookState() {
         setStage("error");
       }
     },
-    [runDetect, runEmbed],
+    [runDetect, runEmbed, runRecordEvent, runSaveBook],
+  );
+
+  /** Reopen a book already saved in the library (no re-upload / re-embedding). */
+  const openSavedBook = useCallback(
+    async (bookId: string) => {
+      setError(null);
+      setSaveError(null);
+      setEvaluation(null);
+      setQuestions([]);
+      setChat([]);
+      setSelectedLearning([]);
+      setSelectedEval([]);
+      setActiveTopic(null);
+      setStage("reading");
+      setProgress(30);
+      try {
+        const res = await runLoadBook({ data: { bookId } });
+        const flat: TopicNode[] = res.topics.map((t) => ({
+          id: t.id,
+          title: t.title,
+          chapterId: t.id,
+          chapterTitle: t.chapter_title ?? "",
+          isChapter: t.is_chapter,
+          manual: t.manual,
+        }));
+        const chunks = res.chunks.map((c) => {
+          let embedding: number[] | undefined;
+          if (c.embedding) {
+            try {
+              const parsed =
+                typeof c.embedding === "string"
+                  ? (JSON.parse(c.embedding) as number[])
+                  : (c.embedding as unknown as number[]);
+              if (Array.isArray(parsed)) embedding = parsed;
+            } catch {
+              embedding = undefined;
+            }
+          }
+          return {
+            id: c.id,
+            bookId,
+            text: c.text,
+            page: c.page ?? 0,
+            kind: (c.kind === "slide" ? "slide" : "page") as "page" | "slide",
+            offset: c.sort_order,
+            chapterTitle: c.chapter_title,
+            topicId: c.topic_id,
+            topicTitle: c.topic_title,
+            embedding,
+          };
+        });
+        setBook({
+          id: res.book.id,
+          title: res.book.title,
+          fileType: res.book.file_type ?? "",
+          fileName: res.book.file_name ?? "",
+          pageCount: res.book.page_count,
+          hasIndex: res.book.has_index,
+          chapters: [],
+          chunks,
+        });
+        setTopics(flat);
+        setSaved(true);
+        setProgress(100);
+        setStage("ready");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Couldn't open that book.");
+        setStage("error");
+      }
+    },
+    [runLoadBook],
   );
 
   const reset = useCallback(() => {
@@ -223,7 +350,11 @@ function useBookState() {
     setSelectedLearning([]);
     setActiveTopic(null);
     setError(null);
+    setSaveError(null);
+    setSaved(false);
+    assessmentIdRef.current = null;
   }, []);
+
 
   /* --------------------------- manual topic entry -------------------------- */
 
