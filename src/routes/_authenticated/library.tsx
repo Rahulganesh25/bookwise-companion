@@ -104,10 +104,12 @@ function LibraryPage() {
                 <div className="mt-5 flex items-center gap-2">
                   <Link
                     to="/study"
+                    search={{ book: b.id }}
                     className="flex-1 rounded-xl bg-primary px-3 py-2 text-center text-sm font-medium text-primary-foreground no-underline"
                   >
                     Study
                   </Link>
+
                   <button
                     onClick={() => {
                       if (confirm(`Remove "${b.title}" and all its progress?`))
