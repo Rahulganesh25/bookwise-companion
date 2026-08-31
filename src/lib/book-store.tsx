@@ -15,6 +15,13 @@ import {
   explainTopic,
   generateQuestions,
 } from "./ai.functions";
+import {
+  gradeAssessment,
+  loadBook,
+  recordEvent,
+  saveAssessment,
+  saveProcessedBook,
+} from "./library.functions";
 import { ParseError, parseDocument } from "./parse";
 import {
   assignChunksToTopics,
@@ -24,6 +31,7 @@ import {
   flattenTopics,
   retrieve,
 } from "./rag";
+
 import type {
   Book,
   Chapter,
@@ -42,6 +50,7 @@ export type Stage =
   | "reading"
   | "structuring"
   | "indexing"
+  | "saving"
   | "ready"
   | "error";
 
@@ -74,10 +83,17 @@ function useBookState() {
   const runExplain = useServerFn(explainTopic);
   const runGenerate = useServerFn(generateQuestions);
   const runEvaluate = useServerFn(evaluateAnswers);
+  const runSaveBook = useServerFn(saveProcessedBook);
+  const runLoadBook = useServerFn(loadBook);
+  const runRecordEvent = useServerFn(recordEvent);
+  const runSaveAssessment = useServerFn(saveAssessment);
+  const runGradeAssessment = useServerFn(gradeAssessment);
 
   const [stage, setStage] = useState<Stage>("idle");
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const [book, setBook] = useState<Book | null>(null);
   const [topics, setTopics] = useState<TopicNode[]>([]);
 
@@ -99,12 +115,18 @@ function useBookState() {
 
   const bookRef = useRef<Book | null>(null);
   bookRef.current = book;
+  const savedRef = useRef(false);
+  savedRef.current = saved;
+  const assessmentIdRef = useRef<string | null>(null);
+
 
   /* ------------------------------ processing ------------------------------ */
 
   const processFile = useCallback(
     async (file: File) => {
       setError(null);
+      setSaveError(null);
+      setSaved(false);
       setEvaluation(null);
       setQuestions([]);
       setChat([]);
@@ -162,7 +184,7 @@ function useBookState() {
             data: { texts: slice.map((c) => c.text) },
           });
           slice.forEach((c, n) => (c.embedding = vectors[n]));
-          setProgress(40 + Math.round(((i + BATCH) / chunks.length) * 58));
+          setProgress(40 + Math.round(((i + BATCH) / chunks.length) * 55));
         }
 
         const nextBook: Book = {
@@ -175,6 +197,60 @@ function useBookState() {
           chapters,
           chunks,
         };
+
+        // Persist to the user's library so it shows up in My books, the
+        // dashboard and progress.
+        setStage("saving");
+        setProgress(96);
+        try {
+          await runSaveBook({
+            data: {
+              book: {
+                id: nextBook.id,
+                title: nextBook.title,
+                fileName: nextBook.fileName,
+                fileType: nextBook.fileType,
+                pageCount: nextBook.pageCount,
+                hasIndex: nextBook.hasIndex,
+              },
+              topics: flat.map((t) => ({
+                id: t.id,
+                title: t.title,
+                chapterTitle: t.chapterTitle,
+                isChapter: t.isChapter,
+                manual: Boolean(t.manual),
+              })),
+              chunks: chunks.map((c) => ({
+                id: c.id,
+                text: c.text,
+                page: c.page,
+                kind: c.kind,
+                chapterTitle: c.chapterTitle,
+                topicId: c.topicId,
+                topicTitle: c.topicTitle,
+                embedding: c.embedding ?? null,
+              })),
+            },
+          });
+          setSaved(true);
+          void runRecordEvent({
+            data: {
+              bookId: nextBook.id,
+              topicId: null,
+              kind: "book_uploaded",
+              label: `Uploaded “${nextBook.title}”`,
+              meta: { pages: nextBook.pageCount, topics: flat.length },
+            },
+          }).catch(() => undefined);
+        } catch (e) {
+          setSaved(false);
+          setSaveError(
+            e instanceof Error
+              ? e.message
+              : "We couldn't save this book to your library.",
+          );
+        }
+
         setBook(nextBook);
         setTopics(flat);
         setProgress(100);
@@ -190,7 +266,78 @@ function useBookState() {
         setStage("error");
       }
     },
-    [runDetect, runEmbed],
+    [runDetect, runEmbed, runRecordEvent, runSaveBook],
+  );
+
+  /** Reopen a book already saved in the library (no re-upload / re-embedding). */
+  const openSavedBook = useCallback(
+    async (bookId: string) => {
+      setError(null);
+      setSaveError(null);
+      setEvaluation(null);
+      setQuestions([]);
+      setChat([]);
+      setSelectedLearning([]);
+      setSelectedEval([]);
+      setActiveTopic(null);
+      setStage("reading");
+      setProgress(30);
+      try {
+        const res = await runLoadBook({ data: { bookId } });
+        const flat: TopicNode[] = res.topics.map((t) => ({
+          id: t.id,
+          title: t.title,
+          chapterId: t.id,
+          chapterTitle: t.chapter_title ?? "",
+          isChapter: t.is_chapter,
+          manual: t.manual,
+        }));
+        const chunks = res.chunks.map((c) => {
+          let embedding: number[] | undefined;
+          if (c.embedding) {
+            try {
+              const parsed =
+                typeof c.embedding === "string"
+                  ? (JSON.parse(c.embedding) as number[])
+                  : (c.embedding as unknown as number[]);
+              if (Array.isArray(parsed)) embedding = parsed;
+            } catch {
+              embedding = undefined;
+            }
+          }
+          return {
+            id: c.id,
+            bookId,
+            text: c.text,
+            page: c.page ?? 0,
+            kind: (c.kind === "slide" ? "slide" : "page") as "page" | "slide",
+            offset: c.sort_order,
+            chapterTitle: c.chapter_title,
+            topicId: c.topic_id,
+            topicTitle: c.topic_title,
+            embedding,
+          };
+        });
+        setBook({
+          id: res.book.id,
+          title: res.book.title,
+          fileType: res.book.file_type ?? "",
+          fileName: res.book.file_name ?? "",
+          pageCount: res.book.page_count,
+          hasIndex: res.book.has_index,
+          chapters: [],
+          chunks,
+        });
+        setTopics(flat);
+        setSaved(true);
+        setProgress(100);
+        setStage("ready");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Couldn't open that book.");
+        setStage("error");
+      }
+    },
+    [runLoadBook],
   );
 
   const reset = useCallback(() => {
@@ -204,7 +351,11 @@ function useBookState() {
     setSelectedLearning([]);
     setActiveTopic(null);
     setError(null);
+    setSaveError(null);
+    setSaved(false);
+    assessmentIdRef.current = null;
   }, []);
+
 
   /* --------------------------- manual topic entry -------------------------- */
 
@@ -318,6 +469,18 @@ function useBookState() {
           ...c,
           { role: "assistant", content: answer, topicId: topic.id, sources },
         ]);
+        if (savedRef.current) {
+          void runRecordEvent({
+            data: {
+              bookId: current.id,
+              topicId: topic.manual ? null : topic.id,
+              kind: "topic_studied",
+              label: `Studied “${topic.title}”`,
+              meta: { question },
+            },
+          }).catch(() => undefined);
+        }
+
       } catch (e) {
         setAskError(e instanceof Error ? e.message : "The AI couldn't answer.");
         setChat((c) => c.slice(0, -1));
@@ -325,8 +488,9 @@ function useBookState() {
         setAsking(false);
       }
     },
-    [activeTopic, chat, retrieveFor, runExplain, topics],
+    [activeTopic, chat, retrieveFor, runExplain, runRecordEvent, topics],
   );
+
 
   /* ------------------------------- assessment ------------------------------ */
 
@@ -388,6 +552,33 @@ function useBookState() {
         });
       if (!qs.length) throw new Error("The AI returned no questions.");
       setQuestions(qs);
+      assessmentIdRef.current = null;
+      if (savedRef.current) {
+        try {
+          const { assessmentId } = await runSaveAssessment({
+            data: {
+              bookId: current.id,
+              difficulty,
+              questions: qs.map((q) => ({
+                id: q.id,
+                topicId: q.topicId,
+                topicTitle: q.topicTitle,
+                chapterTitle: q.chapterTitle,
+                prompt: q.prompt,
+                type: q.type,
+                difficulty: q.difficulty,
+                options: q.options ?? null,
+                maxScore: q.maxScore,
+                expectedConcepts: q.expectedConcepts,
+                context: q.context,
+              })),
+            },
+          });
+          assessmentIdRef.current = assessmentId;
+        } catch {
+          assessmentIdRef.current = null;
+        }
+      }
     } catch (e) {
       setTestError(
         e instanceof Error ? e.message : "Couldn't build the assessment.",
@@ -395,7 +586,16 @@ function useBookState() {
     } finally {
       setBuilding(false);
     }
-  }, [difficulty, questionCount, retrieveFor, runGenerate, selectedEval, topics]);
+  }, [
+    difficulty,
+    questionCount,
+    retrieveFor,
+    runGenerate,
+    runSaveAssessment,
+    selectedEval,
+    topics,
+  ]);
+
 
   const submitTest = useCallback(async () => {
     const current = bookRef.current;
@@ -470,7 +670,7 @@ function useBookState() {
         })
         .filter(Boolean) as Evaluation["difficultyScores"];
 
-      setEvaluation({
+      const evaluationResult: Evaluation = {
         overall: Math.round((total / max) * 100),
         summary: res.summary ?? "",
         results,
@@ -480,7 +680,51 @@ function useBookState() {
         revisit: res.revisit ?? [],
         recommendations: res.recommendations ?? [],
         weakTopicIds: topicScores.filter((t) => t.percent < 65).map((t) => t.topicId),
-      });
+      };
+      setEvaluation(evaluationResult);
+
+      // Persist the graded assessment so mastery + progress update.
+      const assessmentId = assessmentIdRef.current;
+      if (assessmentId) {
+        try {
+          await runGradeAssessment({
+            data: {
+              assessmentId,
+              evaluation: {
+                overall: evaluationResult.overall,
+                summary: evaluationResult.summary,
+                understoodWell: evaluationResult.understoodWell,
+                revisit: evaluationResult.revisit,
+                recommendations: evaluationResult.recommendations,
+                topicScores: evaluationResult.topicScores,
+                difficultyScores: evaluationResult.difficultyScores.map((d) => ({
+                  difficulty: d.difficulty,
+                  percent: d.percent,
+                })),
+              },
+              answers: results.map((r) => ({
+                id: r.id,
+                answer: answers[r.id] ?? "",
+                score: r.score,
+                verdict: r.verdict,
+                whyLost: r.whyLost,
+                correctIdea: r.correctIdea,
+              })),
+            },
+          });
+          void runRecordEvent({
+            data: {
+              bookId: current.id,
+              topicId: null,
+              kind: "assessment_graded",
+              label: `Scored ${evaluationResult.overall}% on a test`,
+              meta: { questions: questions.length, difficulty },
+            },
+          }).catch(() => undefined);
+        } catch {
+          // Grading persisted-state failure shouldn't hide the user's results.
+        }
+      }
     } catch (e) {
       setTestError(
         e instanceof Error ? e.message : "Couldn't evaluate your answers.",
@@ -488,7 +732,15 @@ function useBookState() {
     } finally {
       setGrading(false);
     }
-  }, [answers, difficulty, questions, runEvaluate]);
+  }, [
+    answers,
+    difficulty,
+    questions,
+    runEvaluate,
+    runGradeAssessment,
+    runRecordEvent,
+  ]);
+
 
   const studyWeakTopics = useCallback(() => {
     if (!evaluation) return;
@@ -515,10 +767,14 @@ function useBookState() {
     stage,
     progress,
     error,
+    saveError,
+    saved,
     book,
     topics,
     processFile,
+    openSavedBook,
     reset,
+
     addManualTopics,
     selectedLearning,
     setSelectedLearning,

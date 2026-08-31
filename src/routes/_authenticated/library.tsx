@@ -48,6 +48,7 @@ function LibraryPage() {
         actions={
           <Link
             to="/study"
+            search={{}}
             className="flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground no-underline"
           >
             <Plus className="h-4 w-4" /> Add a book
@@ -67,6 +68,7 @@ function LibraryPage() {
             </p>
             <Link
               to="/study"
+              search={{}}
               className="mt-5 inline-block rounded-xl bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground no-underline"
             >
               Upload your first book
@@ -104,10 +106,12 @@ function LibraryPage() {
                 <div className="mt-5 flex items-center gap-2">
                   <Link
                     to="/study"
+                    search={{ book: b.id }}
                     className="flex-1 rounded-xl bg-primary px-3 py-2 text-center text-sm font-medium text-primary-foreground no-underline"
                   >
                     Study
                   </Link>
+
                   <button
                     onClick={() => {
                       if (confirm(`Remove "${b.title}" and all its progress?`))

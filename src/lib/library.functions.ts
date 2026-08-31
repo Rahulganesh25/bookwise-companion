@@ -39,7 +39,46 @@ export const saveOnboarding = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/* ------------------------------- plan usage ------------------------------- */
+
+const PLAN_BOOK_LIMIT = { free: 2, reader: 10, deep_reader: 30 } as const;
+type PlanId = keyof typeof PLAN_BOOK_LIMIT;
+
+function monthStartISO() {
+  const d = new Date();
+  d.setUTCDate(1);
+  d.setUTCHours(0, 0, 0, 0);
+  return d.toISOString();
+}
+
+export const getPlanUsage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const db = context.supabase;
+    const { data: profile } = await db
+      .from("profiles")
+      .select("plan, plan_expires_at")
+      .eq("id", context.userId)
+      .maybeSingle();
+    let plan = (profile?.plan ?? "free") as PlanId;
+    const expired =
+      plan !== "free" &&
+      (!profile?.plan_expires_at ||
+        new Date(profile.plan_expires_at).getTime() <= Date.now());
+    if (expired) plan = "free";
+    const { count } = await db
+      .from("books")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", context.userId)
+      .gte("created_at", monthStartISO());
+    const limit = PLAN_BOOK_LIMIT[plan];
+    const used = count ?? 0;
+    return { plan, limit, used, remaining: Math.max(0, limit - used) };
+  });
+
 /* ---------------------------------- books --------------------------------- */
+
+
 
 export const listBooks = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -122,27 +161,32 @@ export const saveProcessedBook = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const db = context.supabase;
 
-    // Enforce monthly upload limits per plan.
+    // Enforce monthly upload limits per plan (expired paid plans fall back to Free).
     const { data: profile } = await db
       .from("profiles")
-      .select("plan")
+      .select("plan, plan_expires_at")
       .eq("id", context.userId)
-      .single();
-    const plan = (profile?.plan ?? "free") as "free" | "reader" | "deep_reader";
-    const limit = plan === "deep_reader" ? 30 : plan === "reader" ? 10 : 2;
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    monthStart.setUTCHours(0, 0, 0, 0);
+      .maybeSingle();
+    let plan = (profile?.plan ?? "free") as PlanId;
+    if (
+      plan !== "free" &&
+      (!profile?.plan_expires_at ||
+        new Date(profile.plan_expires_at).getTime() <= Date.now())
+    ) {
+      plan = "free";
+    }
+    const limit = PLAN_BOOK_LIMIT[plan];
     const { count } = await db
       .from("books")
       .select("id", { count: "exact", head: true })
       .eq("user_id", context.userId)
-      .gte("created_at", monthStart.toISOString());
+      .gte("created_at", monthStartISO());
     if ((count ?? 0) >= limit) {
       throw new Error(
         `Your ${plan === "free" ? "Free" : plan === "reader" ? "Reader" : "Deep Reader"} plan allows ${limit} books per month. Upgrade to add more.`,
       );
     }
+
 
     const { error: bErr } = await db.from("books").insert({
       id: data.book.id,

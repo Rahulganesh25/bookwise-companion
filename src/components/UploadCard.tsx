@@ -1,26 +1,45 @@
 import { useRef, useState } from "react";
 import { FileUp, Loader2, RotateCcw, Sparkles } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { Panel } from "./Section";
 import { Button } from "@/components/ui/button";
 import { useBook } from "@/lib/book-store";
 import { isSupported } from "@/lib/parse";
+import { getPlanUsage } from "@/lib/library.functions";
 
 const STAGE_LABEL: Record<string, string> = {
   reading: "Reading your book…",
   structuring: "Finding chapters and topics…",
   indexing: "Building your book knowledge base…",
+  saving: "Saving it to your library…",
 };
 
 export function UploadCard() {
-  const { stage, progress, error, processFile, book, reset } = useBook();
+  const { stage, progress, error, saveError, processFile, book, reset } = useBook();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const busy = stage === "reading" || stage === "structuring" || stage === "indexing";
+  const fetchUsage = useServerFn(getPlanUsage);
+  const usage = useQuery({ queryKey: ["plan-usage"], queryFn: () => fetchUsage() });
+  const quotaReached = usage.data ? usage.data.remaining <= 0 : false;
+
+  const busy =
+    stage === "reading" ||
+    stage === "structuring" ||
+    stage === "indexing" ||
+    stage === "saving";
 
   const handle = (file?: File | null) => {
     if (!file) return;
+    if (quotaReached) {
+      setLocalError(
+        "You've used all the books included in your plan this month. Upgrade to add more.",
+      );
+      return;
+    }
     if (!isSupported(file.name)) {
       setLocalError(
         "This file type isn't supported. Please upload PDF, PPT, PPTX, TXT, or Markdown.",
@@ -30,6 +49,7 @@ export function UploadCard() {
     setLocalError(null);
     void processFile(file);
   };
+
 
   return (
     <Panel>
