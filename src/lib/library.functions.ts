@@ -161,27 +161,32 @@ export const saveProcessedBook = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const db = context.supabase;
 
-    // Enforce monthly upload limits per plan.
+    // Enforce monthly upload limits per plan (expired paid plans fall back to Free).
     const { data: profile } = await db
       .from("profiles")
-      .select("plan")
+      .select("plan, plan_expires_at")
       .eq("id", context.userId)
-      .single();
-    const plan = (profile?.plan ?? "free") as "free" | "reader" | "deep_reader";
-    const limit = plan === "deep_reader" ? 30 : plan === "reader" ? 10 : 2;
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    monthStart.setUTCHours(0, 0, 0, 0);
+      .maybeSingle();
+    let plan = (profile?.plan ?? "free") as PlanId;
+    if (
+      plan !== "free" &&
+      (!profile?.plan_expires_at ||
+        new Date(profile.plan_expires_at).getTime() <= Date.now())
+    ) {
+      plan = "free";
+    }
+    const limit = PLAN_BOOK_LIMIT[plan];
     const { count } = await db
       .from("books")
       .select("id", { count: "exact", head: true })
       .eq("user_id", context.userId)
-      .gte("created_at", monthStart.toISOString());
+      .gte("created_at", monthStartISO());
     if ((count ?? 0) >= limit) {
       throw new Error(
         `Your ${plan === "free" ? "Free" : plan === "reader" ? "Reader" : "Deep Reader"} plan allows ${limit} books per month. Upgrade to add more.`,
       );
     }
+
 
     const { error: bErr } = await db.from("books").insert({
       id: data.book.id,
