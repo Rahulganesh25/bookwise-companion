@@ -82,10 +82,17 @@ function useBookState() {
   const runExplain = useServerFn(explainTopic);
   const runGenerate = useServerFn(generateQuestions);
   const runEvaluate = useServerFn(evaluateAnswers);
+  const runSaveBook = useServerFn(saveProcessedBook);
+  const runLoadBook = useServerFn(loadBook);
+  const runRecordEvent = useServerFn(recordEvent);
+  const runSaveAssessment = useServerFn(saveAssessment);
+  const runGradeAssessment = useServerFn(gradeAssessment);
 
   const [stage, setStage] = useState<Stage>("idle");
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const [book, setBook] = useState<Book | null>(null);
   const [topics, setTopics] = useState<TopicNode[]>([]);
 
@@ -107,6 +114,10 @@ function useBookState() {
 
   const bookRef = useRef<Book | null>(null);
   bookRef.current = book;
+  const savedRef = useRef(false);
+  savedRef.current = saved;
+  const assessmentIdRef = useRef<string | null>(null);
+
 
   /* ------------------------------ processing ------------------------------ */
 
