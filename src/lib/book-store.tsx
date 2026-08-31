@@ -469,6 +469,18 @@ function useBookState() {
           ...c,
           { role: "assistant", content: answer, topicId: topic.id, sources },
         ]);
+        if (savedRef.current) {
+          void runRecordEvent({
+            data: {
+              bookId: current.id,
+              topicId: topic.manual ? null : topic.id,
+              kind: "topic_studied",
+              label: `Studied “${topic.title}”`,
+              meta: { question },
+            },
+          }).catch(() => undefined);
+        }
+
       } catch (e) {
         setAskError(e instanceof Error ? e.message : "The AI couldn't answer.");
         setChat((c) => c.slice(0, -1));
