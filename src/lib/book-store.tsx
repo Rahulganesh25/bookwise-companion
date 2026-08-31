@@ -552,6 +552,33 @@ function useBookState() {
         });
       if (!qs.length) throw new Error("The AI returned no questions.");
       setQuestions(qs);
+      assessmentIdRef.current = null;
+      if (savedRef.current) {
+        try {
+          const { assessmentId } = await runSaveAssessment({
+            data: {
+              bookId: current.id,
+              difficulty,
+              questions: qs.map((q) => ({
+                id: q.id,
+                topicId: q.topicId,
+                topicTitle: q.topicTitle,
+                chapterTitle: q.chapterTitle,
+                prompt: q.prompt,
+                type: q.type,
+                difficulty: q.difficulty,
+                options: q.options ?? null,
+                maxScore: q.maxScore,
+                expectedConcepts: q.expectedConcepts,
+                context: q.context,
+              })),
+            },
+          });
+          assessmentIdRef.current = assessmentId;
+        } catch {
+          assessmentIdRef.current = null;
+        }
+      }
     } catch (e) {
       setTestError(
         e instanceof Error ? e.message : "Couldn't build the assessment.",
@@ -559,7 +586,16 @@ function useBookState() {
     } finally {
       setBuilding(false);
     }
-  }, [difficulty, questionCount, retrieveFor, runGenerate, selectedEval, topics]);
+  }, [
+    difficulty,
+    questionCount,
+    retrieveFor,
+    runGenerate,
+    runSaveAssessment,
+    selectedEval,
+    topics,
+  ]);
+
 
   const submitTest = useCallback(async () => {
     const current = bookRef.current;
