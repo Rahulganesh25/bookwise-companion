@@ -488,8 +488,9 @@ function useBookState() {
         setAsking(false);
       }
     },
-    [activeTopic, chat, retrieveFor, runExplain, topics],
+    [activeTopic, chat, retrieveFor, runExplain, runRecordEvent, topics],
   );
+
 
   /* ------------------------------- assessment ------------------------------ */
 
