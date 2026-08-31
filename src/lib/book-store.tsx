@@ -50,6 +50,7 @@ export type Stage =
   | "reading"
   | "structuring"
   | "indexing"
+  | "saving"
   | "ready"
   | "error";
 
