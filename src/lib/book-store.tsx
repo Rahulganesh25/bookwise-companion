@@ -15,6 +15,13 @@ import {
   explainTopic,
   generateQuestions,
 } from "./ai.functions";
+import {
+  gradeAssessment,
+  loadBook,
+  recordEvent,
+  saveAssessment,
+  saveProcessedBook,
+} from "./library.functions";
 import { ParseError, parseDocument } from "./parse";
 import {
   assignChunksToTopics,
@@ -24,6 +31,7 @@ import {
   flattenTopics,
   retrieve,
 } from "./rag";
+
 import type {
   Book,
   Chapter,
