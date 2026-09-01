@@ -121,6 +121,241 @@ export const listBooks = createServerFn({ method: "GET" })
     };
   });
 
+/* ------------------------- streaming upload pipeline ----------------------- */
+/*
+ * The upload is split into small steps so the browser never has to ship a
+ * multi-megabyte payload in one request:
+ *   1. beginBookUpload  – quota check + book row (status "processing")
+ *   2. saveBookTopics   – detected chapters/topics
+ *   3. storeChunkBatch  – embeds a batch server-side and stores it immediately
+ *   4. finishBookUpload – marks the book ready (or failed)
+ * Because progress lives on the book row, a refresh or a failed batch can
+ * resume instead of restarting.
+ */
+
+async function effectivePlan(
+  db: { from: (t: string) => any },
+  userId: string,
+): Promise<PlanId> {
+  const { data: profile } = await db
+    .from("profiles")
+    .select("plan, plan_expires_at")
+    .eq("id", userId)
+    .maybeSingle();
+  let plan = (profile?.plan ?? "free") as PlanId;
+  if (
+    plan !== "free" &&
+    (!profile?.plan_expires_at ||
+      new Date(profile.plan_expires_at).getTime() <= Date.now())
+  ) {
+    plan = "free";
+  }
+  return plan;
+}
+
+export const beginBookUpload = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z
+      .object({
+        id: z.string(),
+        title: z.string(),
+        fileName: z.string(),
+        fileType: z.string(),
+        pageCount: z.number(),
+        totalChunks: z.number(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    const db = context.supabase;
+
+    // Resuming an interrupted upload of the same book: no new quota usage.
+    const { data: existing } = await db
+      .from("books")
+      .select("id, processed_chunks")
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (existing) {
+      await db
+        .from("books")
+        .update({ status: "processing", process_error: null })
+        .eq("id", data.id)
+        .eq("user_id", context.userId);
+      return { resumed: true, processedChunks: existing.processed_chunks ?? 0 };
+    }
+
+    const plan = await effectivePlan(db as never, context.userId);
+    const limit = PLAN_BOOK_LIMIT[plan];
+    const { count } = await db
+      .from("books")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", context.userId)
+      .gte("created_at", monthStartISO());
+    if ((count ?? 0) >= limit) {
+      throw new Error(
+        `Your ${plan === "free" ? "Free" : plan === "reader" ? "Reader" : "Deep Reader"} plan allows ${limit} books per month. Upgrade to add more.`,
+      );
+    }
+
+    const { error } = await db.from("books").insert({
+      id: data.id,
+      user_id: context.userId,
+      title: data.title,
+      file_name: data.fileName,
+      file_type: data.fileType,
+      page_count: data.pageCount,
+      has_index: false,
+      status: "processing",
+      processed_chunks: 0,
+      total_chunks: data.totalChunks,
+    });
+    if (error) throw new Error(error.message);
+    return { resumed: false, processedChunks: 0 };
+  });
+
+export const saveBookTopics = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z
+      .object({
+        bookId: z.string(),
+        title: z.string(),
+        hasIndex: z.boolean(),
+        topics: z.array(
+          z.object({
+            id: z.string(),
+            title: z.string(),
+            chapterTitle: z.string(),
+            isChapter: z.boolean(),
+            manual: z.boolean().optional(),
+          }),
+        ),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    const db = context.supabase;
+    await db
+      .from("books")
+      .update({ title: data.title, has_index: data.hasIndex })
+      .eq("id", data.bookId)
+      .eq("user_id", context.userId);
+
+    await db.from("topics").delete().eq("book_id", data.bookId).eq("user_id", context.userId);
+    if (data.topics.length) {
+      const { error } = await db.from("topics").insert(
+        data.topics.map((t, i) => ({
+          id: t.id,
+          book_id: data.bookId,
+          user_id: context.userId,
+          chapter_title: t.chapterTitle,
+          title: t.title,
+          is_chapter: t.isChapter,
+          manual: Boolean(t.manual),
+          sort_order: i,
+        })),
+      );
+      if (error) throw new Error(error.message);
+    }
+    return { ok: true };
+  });
+
+/** Embeds one batch of chunks on the server and stores it right away. */
+export const storeChunkBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z
+      .object({
+        bookId: z.string(),
+        startIndex: z.number(),
+        chunks: z.array(
+          z.object({
+            text: z.string(),
+            page: z.number(),
+            kind: z.string(),
+            chapterTitle: z.string().nullable(),
+            topicId: z.string().nullable(),
+            topicTitle: z.string().nullable(),
+          }),
+        ),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    const db = context.supabase;
+    const { embed } = await import("./gateway.server");
+    const vectors = await embed(data.chunks.map((c) => c.text.slice(0, 6000)));
+
+    // Make retries idempotent.
+    await db
+      .from("book_chunks")
+      .delete()
+      .eq("book_id", data.bookId)
+      .eq("user_id", context.userId)
+      .gte("sort_order", data.startIndex)
+      .lt("sort_order", data.startIndex + data.chunks.length);
+
+    const { error } = await db.from("book_chunks").insert(
+      data.chunks.map((c, n) => ({
+        book_id: data.bookId,
+        user_id: context.userId,
+        topic_id: c.topicId,
+        chapter_title: c.chapterTitle,
+        topic_title: c.topicTitle,
+        page: c.page,
+        kind: c.kind,
+        text: c.text,
+        embedding: vectors[n] ? JSON.stringify(vectors[n]) : null,
+        sort_order: data.startIndex + n,
+      })),
+    );
+    if (error) throw new Error(error.message);
+    return { vectors };
+  });
+
+export const finishBookUpload = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z
+      .object({
+        bookId: z.string(),
+        status: z.enum(["ready", "failed"]),
+        processedChunks: z.number(),
+        error: z.string().nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    const { error } = await context.supabase
+      .from("books")
+      .update({
+        status: data.status,
+        processed_chunks: data.processedChunks,
+        process_error: data.error ?? null,
+      })
+      .eq("id", data.bookId)
+      .eq("user_id", context.userId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+/** Used after a refresh to show/resume an upload that never finished. */
+export const getUploadStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ bookId: z.string() }).parse(d))
+  .handler(async ({ context, data }) => {
+    const { data: book } = await context.supabase
+      .from("books")
+      .select("id, title, status, processed_chunks, total_chunks, process_error")
+      .eq("id", data.bookId)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    return { book: book ?? null };
+  });
+
+
 const chunkSchema = z.object({
   id: z.string(),
   text: z.string(),
