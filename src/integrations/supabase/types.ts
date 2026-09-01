@@ -215,7 +215,11 @@ export type Database = {
           id: string
           last_studied_at: string | null
           page_count: number
+          process_error: string | null
+          processed_chunks: number
+          status: string
           title: string
+          total_chunks: number
           updated_at: string
           user_id: string
         }
@@ -227,7 +231,11 @@ export type Database = {
           id: string
           last_studied_at?: string | null
           page_count?: number
+          process_error?: string | null
+          processed_chunks?: number
+          status?: string
           title: string
+          total_chunks?: number
           updated_at?: string
           user_id: string
         }
@@ -239,7 +247,11 @@ export type Database = {
           id?: string
           last_studied_at?: string | null
           page_count?: number
+          process_error?: string | null
+          processed_chunks?: number
+          status?: string
           title?: string
+          total_chunks?: number
           updated_at?: string
           user_id?: string
         }
