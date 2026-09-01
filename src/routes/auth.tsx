@@ -180,7 +180,7 @@ function AuthPage() {
     try {
       if (next) sessionStorage.setItem("bc_next", next);
       const result = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: window.location.origin,
+        redirect_uri: `${window.location.origin}/auth`,
       });
       if (result.error) {
         setError(googleError(result.error));
