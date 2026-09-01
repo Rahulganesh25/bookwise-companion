@@ -53,7 +53,24 @@ export function UploadCard() {
 
   return (
     <Panel>
-      <p className="text-sm font-semibold">Book file</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold">Book file</p>
+        {usage.data ? (
+          <p className="text-xs text-muted-foreground">
+            {usage.data.used}/{usage.data.limit} books this month ·{" "}
+            <Link to="/plan" className="underline">
+              {usage.data.plan === "free"
+                ? "Free"
+                : usage.data.plan === "reader"
+                  ? "Reader"
+                  : "Deep Reader"}{" "}
+              plan
+            </Link>
+          </p>
+        ) : null}
+      </div>
+
+
 
       {busy ? (
         <div className="mt-3 rounded-2xl bg-surface p-8 text-center">
@@ -125,16 +142,33 @@ export function UploadCard() {
       {(localError || error) && !busy ? (
         <div className="mt-4 rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
           <p className="font-medium text-destructive">{localError ?? error}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-3 rounded-full"
-            onClick={() => inputRef.current?.click()}
-          >
-            Try another file
-          </Button>
+          {quotaReached ? (
+            <Link
+              to="/plan"
+              className="mt-3 inline-block rounded-full bg-primary px-4 py-2 text-xs font-medium text-primary-foreground no-underline"
+            >
+              See plans
+            </Link>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-3 rounded-full"
+              onClick={() => inputRef.current?.click()}
+            >
+              Try another file
+            </Button>
+          )}
         </div>
       ) : null}
+
+      {saveError && !busy ? (
+        <p className="mt-4 rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+          {saveError} You can still study this book now, but it won't appear in your
+          library.
+        </p>
+      ) : null}
+
 
       {!book && !busy ? (
         <p className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">

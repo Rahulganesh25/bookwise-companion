@@ -49,14 +49,29 @@ function AuthPage() {
 
   const next =
     typeof window !== "undefined"
-      ? safePath(new URLSearchParams(window.location.search).get("next"))
+      ? (safePath(new URLSearchParams(window.location.search).get("next")) ??
+        safePath(sessionStorage.getItem("bc_next")))
       : null;
 
   useEffect(() => {
     if (!loading && session) {
+      if (typeof window !== "undefined") sessionStorage.removeItem("bc_next");
       void navigate({ to: (next ?? "/dashboard") as "/dashboard" });
     }
   }, [loading, session, navigate, next]);
+
+  // Surface a real reason when the provider redirect comes back with an error.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(
+      window.location.hash.startsWith("#")
+        ? window.location.hash.slice(1)
+        : window.location.search,
+    );
+    const desc = params.get("error_description") ?? params.get("error");
+    if (desc) setError(decodeURIComponent(desc.replace(/\+/g, " ")));
+  }, []);
+
 
   const friendly = (raw: string) => {
     const m = raw.toLowerCase();
@@ -138,25 +153,48 @@ function AuthPage() {
   };
 
 
+  const googleError = (raw: unknown) => {
+    const msg =
+      raw instanceof Error
+        ? raw.message
+        : typeof raw === "string"
+          ? raw
+          : raw && typeof raw === "object" && "message" in raw
+            ? String((raw as { message: unknown }).message)
+            : "";
+    const low = msg.toLowerCase();
+    if (low.includes("provider is not enabled") || low.includes("unsupported provider"))
+      return "Google sign-in isn't enabled for this project yet. Enable the Google provider in Supabase Auth, then try again.";
+    if (low.includes("redirect") || low.includes("requested path is invalid"))
+      return "Google rejected the redirect URL for this site. Add this app's URL to the Supabase Auth redirect list.";
+    if (low.includes("popup") || low.includes("closed"))
+      return "The Google window was closed before sign-in finished.";
+    return msg
+      ? `Google sign-in failed: ${msg}`
+      : "Google sign-in didn't complete. Please try again.";
+  };
+
   const google = async () => {
     setError(null);
     setBusy(true);
     try {
       if (next) sessionStorage.setItem("bc_next", next);
       const result = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: window.location.origin,
+        redirect_uri: `${window.location.origin}/auth`,
       });
       if (result.error) {
-        setError("Google sign-in didn't complete. Please try again.");
+        setError(googleError(result.error));
         setBusy(false);
         return;
       }
       if (result.redirected) return;
-    } catch {
-      setError("Google sign-in didn't complete. Please try again.");
+      setBusy(false);
+    } catch (err) {
+      setError(googleError(err));
       setBusy(false);
     }
   };
+
 
   return (
     <main className="flex min-h-screen flex-col bg-gradient-to-b from-highlight/12 via-background to-background">
