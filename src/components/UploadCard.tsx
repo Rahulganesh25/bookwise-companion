@@ -53,7 +53,24 @@ export function UploadCard() {
 
   return (
     <Panel>
-      <p className="text-sm font-semibold">Book file</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold">Book file</p>
+        {usage.data ? (
+          <p className="text-xs text-muted-foreground">
+            {usage.data.used}/{usage.data.limit} books this month ·{" "}
+            <Link to="/plan" className="underline">
+              {usage.data.plan === "free"
+                ? "Free"
+                : usage.data.plan === "reader"
+                  ? "Reader"
+                  : "Deep Reader"}{" "}
+              plan
+            </Link>
+          </p>
+        ) : null}
+      </div>
+
+
 
       {busy ? (
         <div className="mt-3 rounded-2xl bg-surface p-8 text-center">
