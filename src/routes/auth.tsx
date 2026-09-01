@@ -49,14 +49,29 @@ function AuthPage() {
 
   const next =
     typeof window !== "undefined"
-      ? safePath(new URLSearchParams(window.location.search).get("next"))
+      ? (safePath(new URLSearchParams(window.location.search).get("next")) ??
+        safePath(sessionStorage.getItem("bc_next")))
       : null;
 
   useEffect(() => {
     if (!loading && session) {
+      if (typeof window !== "undefined") sessionStorage.removeItem("bc_next");
       void navigate({ to: (next ?? "/dashboard") as "/dashboard" });
     }
   }, [loading, session, navigate, next]);
+
+  // Surface a real reason when the provider redirect comes back with an error.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(
+      window.location.hash.startsWith("#")
+        ? window.location.hash.slice(1)
+        : window.location.search,
+    );
+    const desc = params.get("error_description") ?? params.get("error");
+    if (desc) setError(decodeURIComponent(desc.replace(/\+/g, " ")));
+  }, []);
+
 
   const friendly = (raw: string) => {
     const m = raw.toLowerCase();
