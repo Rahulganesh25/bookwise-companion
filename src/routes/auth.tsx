@@ -153,6 +153,27 @@ function AuthPage() {
   };
 
 
+  const googleError = (raw: unknown) => {
+    const msg =
+      raw instanceof Error
+        ? raw.message
+        : typeof raw === "string"
+          ? raw
+          : raw && typeof raw === "object" && "message" in raw
+            ? String((raw as { message: unknown }).message)
+            : "";
+    const low = msg.toLowerCase();
+    if (low.includes("provider is not enabled") || low.includes("unsupported provider"))
+      return "Google sign-in isn't enabled for this project yet. Enable the Google provider in Supabase Auth, then try again.";
+    if (low.includes("redirect") || low.includes("requested path is invalid"))
+      return "Google rejected the redirect URL for this site. Add this app's URL to the Supabase Auth redirect list.";
+    if (low.includes("popup") || low.includes("closed"))
+      return "The Google window was closed before sign-in finished.";
+    return msg
+      ? `Google sign-in failed: ${msg}`
+      : "Google sign-in didn't complete. Please try again.";
+  };
+
   const google = async () => {
     setError(null);
     setBusy(true);
@@ -162,16 +183,18 @@ function AuthPage() {
         redirect_uri: window.location.origin,
       });
       if (result.error) {
-        setError("Google sign-in didn't complete. Please try again.");
+        setError(googleError(result.error));
         setBusy(false);
         return;
       }
       if (result.redirected) return;
-    } catch {
-      setError("Google sign-in didn't complete. Please try again.");
+      setBusy(false);
+    } catch (err) {
+      setError(googleError(err));
       setBusy(false);
     }
   };
+
 
   return (
     <main className="flex min-h-screen flex-col bg-gradient-to-b from-highlight/12 via-background to-background">
