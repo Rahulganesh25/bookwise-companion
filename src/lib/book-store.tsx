@@ -396,6 +396,49 @@ function useBookState() {
     if (file) void processFile(file);
   }, [processFile]);
 
+  /**
+   * After a refresh, surface an upload that never finished so the user can
+   * resume it (already-indexed passages are kept) or discard it.
+   */
+  const [pendingUpload, setPendingUpload] = useState<{
+    title: string;
+    fileName: string;
+    percent: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const cp = readCheckpoint();
+    if (!cp) return;
+    let cancelled = false;
+    void runUploadStatus({ data: { bookId: cp.bookId } })
+      .then((res) => {
+        if (cancelled) return;
+        const b = res.book;
+        if (!b || b.status === "ready") {
+          clearCheckpoint();
+          return;
+        }
+        setPendingUpload({
+          title: b.title ?? cp.title,
+          fileName: cp.fileName,
+          percent: b.total_chunks
+            ? Math.min(99, Math.round((b.processed_chunks / b.total_chunks) * 100))
+            : 0,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [runUploadStatus]);
+
+  const dismissPendingUpload = useCallback(() => {
+    clearCheckpoint();
+    setPendingUpload(null);
+  }, []);
+
+
+
   /** Reopen a book already saved in the library (no re-upload / re-embedding). */
   const openSavedBook = useCallback(
     async (bookId: string) => {
