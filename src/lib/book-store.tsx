@@ -16,11 +16,14 @@ import {
   generateQuestions,
 } from "./ai.functions";
 import {
+  beginBookUpload,
+  finishBookUpload,
   gradeAssessment,
   loadBook,
   recordEvent,
   saveAssessment,
-  saveProcessedBook,
+  saveBookTopics,
+  storeChunkBatch,
 } from "./library.functions";
 import { ParseError, parseDocument } from "./parse";
 import {
