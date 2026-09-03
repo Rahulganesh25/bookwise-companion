@@ -17,7 +17,18 @@ const STAGE_LABEL: Record<string, string> = {
 };
 
 export function UploadCard() {
-  const { stage, progress, error, saveError, processFile, book, reset } = useBook();
+  const {
+    stage,
+    progress,
+    error,
+    saveError,
+    processFile,
+    retryUpload,
+    pendingUpload,
+    dismissPendingUpload,
+    book,
+    reset,
+  } = useBook();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -71,6 +82,35 @@ export function UploadCard() {
       </div>
 
 
+
+      {pendingUpload && !busy && stage !== "ready" ? (
+        <div className="mt-3 rounded-2xl border border-highlight/40 bg-surface p-4 text-sm">
+          <p className="font-medium">
+            “{pendingUpload.title}” stopped at {pendingUpload.percent}% last time.
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Choose {pendingUpload.fileName} again to carry on from where it stopped —
+            nothing already indexed is repeated.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <Button
+              size="sm"
+              className="rounded-full"
+              onClick={() => inputRef.current?.click()}
+            >
+              Resume upload
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full"
+              onClick={dismissPendingUpload}
+            >
+              Discard
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {busy ? (
         <div className="mt-3 rounded-2xl bg-surface p-8 text-center">
@@ -150,14 +190,23 @@ export function UploadCard() {
               See plans
             </Link>
           ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-3 rounded-full"
-              onClick={() => inputRef.current?.click()}
-            >
-              Try another file
-            </Button>
+            <div className="mt-3 flex gap-2">
+              <Button
+                size="sm"
+                className="rounded-full"
+                onClick={() => retryUpload()}
+              >
+                Retry
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                onClick={() => inputRef.current?.click()}
+              >
+                Try another file
+              </Button>
+            </div>
           )}
         </div>
       ) : null}
