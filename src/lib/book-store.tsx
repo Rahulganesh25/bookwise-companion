@@ -118,7 +118,7 @@ function useBookState() {
   const savedRef = useRef(false);
   savedRef.current = saved;
   const assessmentIdRef = useRef<string | null>(null);
-
+  const lastFileRef = useRef<File | null>(null);
 
   /* ------------------------------ processing ------------------------------ */
 
@@ -134,25 +134,66 @@ function useBookState() {
       setSelectedEval([]);
       setActiveTopic(null);
       setStage("reading");
-      setProgress(4);
+      setProgress(2);
+      lastFileRef.current = file;
 
       try {
         const doc = await parseDocument(file);
-        const bookId = uid();
-        setProgress(18);
-        setStage("structuring");
+        setProgress(12);
 
+        // Resume the same book row when the exact same file is retried.
+        const checkpoint = readCheckpoint();
+        const resuming =
+          checkpoint &&
+          checkpoint.fileName === file.name &&
+          checkpoint.fileSize === file.size;
+        const bookId = resuming ? checkpoint.bookId : uid();
+
+        let chunks = chunkDocument(bookId, doc);
+        if (chunks.length > MAX_CHUNKS) {
+          const step = chunks.length / MAX_CHUNKS;
+          chunks = Array.from(
+            { length: MAX_CHUNKS },
+            (_, i) => chunks[Math.floor(i * step)]!,
+          );
+        }
+
+        const fallbackTitle = file.name.replace(/\.[^.]+$/, "");
+        writeCheckpoint({
+          bookId,
+          fileName: file.name,
+          fileSize: file.size,
+          title: fallbackTitle,
+        });
+
+        setStage("structuring");
+        setProgress(18);
+
+        // Reserve the book row (quota check happens here, before any AI work)
+        // while the structure model runs — the two don't depend on each other.
         const head = doc.pages
           .slice(0, 14)
           .map((p) => p.text)
           .join("\n");
-        const structure = await runDetect({
-          data: {
-            head,
-            sampleHeadings: headingCandidates(doc.fullText.slice(0, 200000)),
-            fileName: file.name,
-          },
-        });
+        const [begin, structure] = await Promise.all([
+          runBeginUpload({
+            data: {
+              id: bookId,
+              title: fallbackTitle,
+              fileName: file.name,
+              fileType: doc.fileType,
+              pageCount: doc.pages.length,
+              totalChunks: chunks.length,
+            },
+          }),
+          runDetect({
+            data: {
+              head,
+              sampleHeadings: headingCandidates(doc.fullText.slice(0, 200000)),
+              fileName: file.name,
+            },
+          }),
+        ]);
 
         const chapters: Chapter[] = (structure.chapters ?? [])
           .filter((c) => c.title?.trim())
@@ -165,91 +206,120 @@ function useBookState() {
               .map((s) => ({ id: uid(), title: String(s).trim() })),
           }));
         const flat = flattenTopics(chapters);
-
-        let chunks = chunkDocument(bookId, doc);
-        if (chunks.length > MAX_CHUNKS) {
-          const step = chunks.length / MAX_CHUNKS;
-          chunks = Array.from(
-            { length: MAX_CHUNKS },
-            (_, i) => chunks[Math.floor(i * step)]!,
-          );
-        }
         assignChunksToTopics(chunks, flat);
 
+        const title = structure.title?.trim() || fallbackTitle;
+        const hasIndex = Boolean(structure.hasIndex && chapters.length);
+        await runSaveTopics({
+          data: {
+            bookId,
+            title,
+            hasIndex,
+            topics: flat.map((t) => ({
+              id: t.id,
+              title: t.title,
+              chapterTitle: t.chapterTitle,
+              isChapter: t.isChapter,
+              manual: Boolean(t.manual),
+            })),
+          },
+        });
+
         setStage("indexing");
-        setProgress(40);
+        setProgress(25);
+
+        // Each batch is embedded AND stored in a single server round-trip, and
+        // several batches run at once — this is where the time used to go.
+        const batches: { start: number; slice: typeof chunks }[] = [];
         for (let i = 0; i < chunks.length; i += BATCH) {
-          const slice = chunks.slice(i, i + BATCH);
-          const { vectors } = await runEmbed({
-            data: { texts: slice.map((c) => c.text) },
-          });
-          slice.forEach((c, n) => (c.embedding = vectors[n]));
-          setProgress(40 + Math.round(((i + BATCH) / chunks.length) * 55));
+          batches.push({ start: i, slice: chunks.slice(i, i + BATCH) });
+        }
+        const alreadyDone = begin.resumed ? begin.processedChunks : 0;
+        let done = alreadyDone;
+        const total = chunks.length || 1;
+        setProgress(25 + Math.round((done / total) * 70));
+
+        const queue = batches.filter((b) => b.start + b.slice.length > alreadyDone);
+        let cursor = 0;
+        let failure: unknown = null;
+
+        const worker = async () => {
+          while (cursor < queue.length && !failure) {
+            const batch = queue[cursor++]!;
+            for (let attempt = 0; ; attempt++) {
+              try {
+                const { vectors } = await runStoreChunks({
+                  data: {
+                    bookId,
+                    startIndex: batch.start,
+                    chunks: batch.slice.map((c) => ({
+                      text: c.text,
+                      page: c.page,
+                      kind: c.kind,
+                      chapterTitle: c.chapterTitle,
+                      topicId: c.topicId,
+                      topicTitle: c.topicTitle,
+                    })),
+                  },
+                });
+                batch.slice.forEach((c, n) => (c.embedding = vectors[n]));
+                done += batch.slice.length;
+                setProgress(25 + Math.round((done / total) * 70));
+                break;
+              } catch (e) {
+                if (attempt >= 2) {
+                  failure = e;
+                  break;
+                }
+                await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+              }
+            }
+          }
+        };
+        await Promise.all(
+          Array.from({ length: Math.min(CONCURRENCY, queue.length || 1) }, worker),
+        );
+
+        if (failure) {
+          await runFinishUpload({
+            data: {
+              bookId,
+              status: "failed",
+              processedChunks: done,
+              error:
+                failure instanceof Error ? failure.message : "Indexing failed",
+            },
+          }).catch(() => undefined);
+          throw failure;
         }
 
         const nextBook: Book = {
           id: bookId,
-          title: structure.title?.trim() || file.name.replace(/\.[^.]+$/, ""),
+          title,
           fileType: doc.fileType,
           fileName: file.name,
           pageCount: doc.pages.length,
-          hasIndex: Boolean(structure.hasIndex && chapters.length),
+          hasIndex,
           chapters,
           chunks,
         };
 
-        // Persist to the user's library so it shows up in My books, the
-        // dashboard and progress.
         setStage("saving");
-        setProgress(96);
-        try {
-          await runSaveBook({
-            data: {
-              book: {
-                id: nextBook.id,
-                title: nextBook.title,
-                fileName: nextBook.fileName,
-                fileType: nextBook.fileType,
-                pageCount: nextBook.pageCount,
-                hasIndex: nextBook.hasIndex,
-              },
-              topics: flat.map((t) => ({
-                id: t.id,
-                title: t.title,
-                chapterTitle: t.chapterTitle,
-                isChapter: t.isChapter,
-                manual: Boolean(t.manual),
-              })),
-              chunks: chunks.map((c) => ({
-                id: c.id,
-                text: c.text,
-                page: c.page,
-                kind: c.kind,
-                chapterTitle: c.chapterTitle,
-                topicId: c.topicId,
-                topicTitle: c.topicTitle,
-                embedding: c.embedding ?? null,
-              })),
-            },
-          });
-          setSaved(true);
-          void runRecordEvent({
-            data: {
-              bookId: nextBook.id,
-              topicId: null,
-              kind: "book_uploaded",
-              label: `Uploaded “${nextBook.title}”`,
-              meta: { pages: nextBook.pageCount, topics: flat.length },
-            },
-          }).catch(() => undefined);
-        } catch (e) {
-          setSaved(false);
-          setSaveError(
-            e instanceof Error
-              ? e.message
-              : "We couldn't save this book to your library.",
-          );
-        }
+        setProgress(97);
+        await runFinishUpload({
+          data: { bookId, status: "ready", processedChunks: done, error: null },
+        });
+        setSaved(true);
+        clearCheckpoint();
+        void runRecordEvent({
+          data: {
+            bookId,
+            topicId: null,
+            kind: "book_uploaded",
+            label: `Uploaded “${title}”`,
+            meta: { pages: nextBook.pageCount, topics: flat.length },
+          },
+        }).catch(() => undefined);
 
         setBook(nextBook);
         setTopics(flat);
@@ -266,8 +336,21 @@ function useBookState() {
         setStage("error");
       }
     },
-    [runDetect, runEmbed, runRecordEvent, runSaveBook],
+    [
+      runBeginUpload,
+      runDetect,
+      runFinishUpload,
+      runRecordEvent,
+      runSaveTopics,
+      runStoreChunks,
+    ],
   );
+
+  /** Retry the last file without asking the user to pick it again. */
+  const retryUpload = useCallback(() => {
+    const file = lastFileRef.current;
+    if (file) void processFile(file);
+  }, [processFile]);
 
   /** Reopen a book already saved in the library (no re-upload / re-embedding). */
   const openSavedBook = useCallback(
