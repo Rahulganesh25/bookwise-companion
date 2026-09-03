@@ -47,6 +47,44 @@ import type {
 
 const MAX_CHUNKS = 700;
 const BATCH = 64;
+/** Batches embedded+stored in parallel. Sequential batching was the bottleneck. */
+const CONCURRENCY = 4;
+const CHECKPOINT_KEY = "bc_upload";
+
+type Checkpoint = {
+  bookId: string;
+  fileName: string;
+  fileSize: number;
+  title: string;
+};
+
+function readCheckpoint(): Checkpoint | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CHECKPOINT_KEY);
+    return raw ? (JSON.parse(raw) as Checkpoint) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCheckpoint(cp: Checkpoint) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(cp));
+  } catch {
+    /* storage unavailable — progress still lives on the book row */
+  }
+}
+
+function clearCheckpoint() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(CHECKPOINT_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 export type Stage =
   | "idle"
@@ -86,7 +124,10 @@ function useBookState() {
   const runExplain = useServerFn(explainTopic);
   const runGenerate = useServerFn(generateQuestions);
   const runEvaluate = useServerFn(evaluateAnswers);
-  const runSaveBook = useServerFn(saveProcessedBook);
+  const runBeginUpload = useServerFn(beginBookUpload);
+  const runSaveTopics = useServerFn(saveBookTopics);
+  const runStoreChunks = useServerFn(storeChunkBatch);
+  const runFinishUpload = useServerFn(finishBookUpload);
   const runLoadBook = useServerFn(loadBook);
   const runRecordEvent = useServerFn(recordEvent);
   const runSaveAssessment = useServerFn(saveAssessment);
@@ -199,14 +240,14 @@ function useBookState() {
         ]);
 
         const chapters: Chapter[] = (structure.chapters ?? [])
-          .filter((c) => c.title?.trim())
-          .map((c) => ({
+          .filter((c: { title: string }) => c.title?.trim())
+          .map((c: { number: string | null; title: string; subtopics: string[] }) => ({
             id: uid(),
             number: c.number ?? null,
             title: c.title.trim(),
             subtopics: (c.subtopics ?? [])
               .filter(Boolean)
-              .map((s) => ({ id: uid(), title: String(s).trim() })),
+              .map((s: string) => ({ id: uid(), title: String(s).trim() })),
           }));
         const flat = flattenTopics(chapters);
         assignChunksToTopics(chunks, flat);
