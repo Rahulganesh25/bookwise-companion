@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { chat, embed, parseJson, GatewayError } from "./gateway.server";
 
 /* ---------------------------------- utils --------------------------------- */
@@ -13,6 +14,7 @@ function fail(e: unknown): never {
 /* -------------------------- 1. embeddings (batched) ------------------------ */
 
 export const embedTexts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: { texts: string[] }) => d)
   .handler(async ({ data }) => {
     try {
@@ -25,6 +27,7 @@ export const embedTexts = createServerFn({ method: "POST" })
 /* ------------------- 2. title + table of contents detection ---------------- */
 
 export const detectStructure = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     (d: { head: string; sampleHeadings: string; fileName: string }) => d,
   )
@@ -61,6 +64,7 @@ ${data.sampleHeadings.slice(0, 8000)}`;
 /* ------------------------- 3. topic-scoped explanation --------------------- */
 
 export const explainTopic = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     (d: {
       bookTitle: string;
@@ -109,6 +113,7 @@ ${
 /* --------------------------- 4. question generation ------------------------ */
 
 export const generateQuestions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     (d: {
       bookTitle: string;
@@ -170,6 +175,7 @@ ${data.topics
 /* ------------------------------ 5. evaluation ------------------------------ */
 
 export const evaluateAnswers = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     (d: {
       bookTitle: string;
