@@ -1,6 +1,7 @@
 import {
   createContext,
   useCallback,
+  useEffect,
   useContext,
   useMemo,
   useRef,
@@ -18,6 +19,7 @@ import {
 import {
   beginBookUpload,
   finishBookUpload,
+  getUploadStatus,
   gradeAssessment,
   loadBook,
   recordEvent,
@@ -128,6 +130,7 @@ function useBookState() {
   const runSaveTopics = useServerFn(saveBookTopics);
   const runStoreChunks = useServerFn(storeChunkBatch);
   const runFinishUpload = useServerFn(finishBookUpload);
+  const runUploadStatus = useServerFn(getUploadStatus);
   const runLoadBook = useServerFn(loadBook);
   const runRecordEvent = useServerFn(recordEvent);
   const runSaveAssessment = useServerFn(saveAssessment);
@@ -942,6 +945,9 @@ function useBookState() {
     book,
     topics,
     processFile,
+    retryUpload,
+    pendingUpload,
+    dismissPendingUpload,
     openSavedBook,
     reset,
 
