@@ -838,7 +838,7 @@ function Screen6() {
               </div>
             ))}
           </div>
-          <div className="mt-5 grid grid-cols-2 gap-4">
+          <div className="mt-4 grid grid-cols-2 gap-4">
             <div className="rounded-2xl bg-surface p-4">
               <p className="text-xs font-semibold">Recently studied</p>
               <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground">
