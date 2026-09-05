@@ -38,6 +38,11 @@ function DashboardPage() {
   const books = useQuery({ queryKey: ["books"], queryFn: () => fetchBooks() });
 
   const recentBooks = (books.data?.books ?? []).slice(0, 3);
+  const lastBook = [...(books.data?.books ?? [])].sort((a, b) =>
+    String(b.last_studied_at ?? b.created_at).localeCompare(
+      String(a.last_studied_at ?? a.created_at),
+    ),
+  )[0];
   const name = profile?.display_name?.split(" ")[0] ?? "there";
 
   return (
@@ -59,7 +64,7 @@ function DashboardPage() {
             ) : null}
             <Link
               to="/study"
-              search={{ book: undefined }}
+              search={{ book: undefined, new: true }}
               className={`flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium no-underline ${
                 lastBook
                   ? "border border-border text-foreground"

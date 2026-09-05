@@ -15,6 +15,7 @@ import { ResultsSection } from "@/components/ResultsSection";
 export const Route = createFileRoute("/_authenticated/study")({
   validateSearch: (search: Record<string, unknown>) => ({
     book: typeof search['book'] === "string" ? (search['book'] as string) : undefined,
+    new: search['new'] === true || search['new'] === "true" ? true : undefined,
   }),
   head: () => ({
     meta: [
@@ -42,10 +43,10 @@ export const Route = createFileRoute("/_authenticated/study")({
 
 function StudyPage() {
   const { book, stage, openSavedBook } = useBook();
-  const { book: bookId } = Route.useSearch();
+  const { book: bookId, new: forceUpload } = Route.useSearch();
   const openedRef = useRef<string | null>(null);
   const autoRef = useRef(false);
-  const [wantsUpload, setWantsUpload] = useState(false);
+  const [wantsUpload, setWantsUpload] = useState(Boolean(forceUpload));
   const navigate = useNavigate();
 
   const fetchBooks = useServerFn(listBooks);
@@ -61,7 +62,7 @@ function StudyPage() {
   // No book chosen: open the most recently studied one instead of showing an
   // empty upload box (the book lives in the account, not on this device).
   useEffect(() => {
-    if (bookId || wantsUpload || autoRef.current || !savedBooks.length) return;
+    if (bookId || wantsUpload || forceUpload || autoRef.current || !savedBooks.length) return;
     autoRef.current = true;
     const sorted = [...savedBooks].sort((a, b) =>
       String(b.last_studied_at ?? b.created_at).localeCompare(
@@ -70,7 +71,7 @@ function StudyPage() {
     );
     const next = sorted[0];
     if (next) void navigate({ to: "/study", search: { book: next.id }, replace: true });
-  }, [bookId, wantsUpload, savedBooks, navigate]);
+  }, [bookId, wantsUpload, forceUpload, savedBooks, navigate]);
 
   const showUpload = wantsUpload || !bookId;
 
@@ -90,7 +91,13 @@ function StudyPage() {
           compact={!showUpload}
           {...(showUpload
             ? {}
-            : { onUploadInstead: () => setWantsUpload(true) })}
+            : {
+                onUploadInstead: () => {
+                  autoRef.current = true;
+                  setWantsUpload(true);
+                  void navigate({ to: "/study", search: { book: undefined, new: true } });
+                },
+              })}
         />
       </div>
 
