@@ -1,8 +1,12 @@
-import { useEffect, useRef } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { AppShell, PageHead } from "@/components/AppShell";
 import { BookProvider, useBook } from "@/lib/book-store";
 import { UploadCard } from "@/components/UploadCard";
+import { SavedBooksCard } from "@/components/SavedBooksCard";
+import { listBooks } from "@/lib/library.functions";
 import { TopicsSection } from "@/components/TopicSelector";
 import { LearnSection } from "@/components/LearnSection";
 import { EvaluateSection } from "@/components/EvaluateSection";
