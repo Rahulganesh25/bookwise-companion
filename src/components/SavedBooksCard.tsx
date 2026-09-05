@@ -27,7 +27,7 @@ export function SavedBooksCard({
   const books = useQuery({ queryKey: ["books"], queryFn: () => fetchBooks() });
 
   const rows = (books.data?.books ?? []).filter((b) => b.id !== currentBookId);
-  if (!rows.length) return null;
+  if (!rows.length && !onUploadInstead) return null;
 
   const open = (id: string) => navigate({ to: "/study", search: { book: id } });
 
@@ -56,7 +56,7 @@ export function SavedBooksCard({
         </p>
       ) : null}
 
-      <div className="mt-3 grid gap-2">
+      <div className="mt-3 grid gap-2 empty:mt-0">
         {rows.map((b) => (
           <button
             key={b.id}
