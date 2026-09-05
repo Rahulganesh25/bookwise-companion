@@ -44,12 +44,35 @@ function StudyPage() {
   const { book, stage, openSavedBook } = useBook();
   const { book: bookId } = Route.useSearch();
   const openedRef = useRef<string | null>(null);
+  const autoRef = useRef(false);
+  const [wantsUpload, setWantsUpload] = useState(false);
+  const navigate = useNavigate();
+
+  const fetchBooks = useServerFn(listBooks);
+  const saved = useQuery({ queryKey: ["books"], queryFn: () => fetchBooks() });
+  const savedBooks = saved.data?.books ?? [];
 
   useEffect(() => {
     if (!bookId || openedRef.current === bookId) return;
     openedRef.current = bookId;
     void openSavedBook(bookId);
   }, [bookId, openSavedBook]);
+
+  // No book chosen: open the most recently studied one instead of showing an
+  // empty upload box (the book lives in the account, not on this device).
+  useEffect(() => {
+    if (bookId || wantsUpload || autoRef.current || !savedBooks.length) return;
+    autoRef.current = true;
+    const sorted = [...savedBooks].sort((a, b) =>
+      String(b.last_studied_at ?? b.created_at).localeCompare(
+        String(a.last_studied_at ?? a.created_at),
+      ),
+    );
+    const next = sorted[0];
+    if (next) void navigate({ to: "/study", search: { book: next.id }, replace: true });
+  }, [bookId, wantsUpload, savedBooks, navigate]);
+
+  const showUpload = wantsUpload || !bookId;
 
   return (
     <AppShell>
@@ -60,9 +83,17 @@ function StudyPage() {
       />
 
 
-      <div className="mx-auto w-full max-w-3xl px-4 py-8">
-        <UploadCard />
+      <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-8">
+        {showUpload ? <UploadCard /> : null}
+        <SavedBooksCard
+          currentBookId={bookId}
+          compact={!showUpload}
+          {...(showUpload
+            ? {}
+            : { onUploadInstead: () => setWantsUpload(true) })}
+        />
       </div>
+
 
       {book && stage === "ready" ? (
         <>
