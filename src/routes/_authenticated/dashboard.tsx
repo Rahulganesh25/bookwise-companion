@@ -47,13 +47,28 @@ function DashboardPage() {
         title={`Welcome back, ${name}.`}
         description="Pick up a book, or start with the topics your last test flagged."
         actions={
-          <Link
-            to="/study"
-            search={{ book: undefined }}
-            className="flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground no-underline"
-          >
-            <Plus className="h-4 w-4" /> New book
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {lastBook ? (
+              <Link
+                to="/study"
+                search={{ book: lastBook.id }}
+                className="flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground no-underline"
+              >
+                <BookOpen className="h-4 w-4" /> Continue “{lastBook.title}”
+              </Link>
+            ) : null}
+            <Link
+              to="/study"
+              search={{ book: undefined }}
+              className={`flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium no-underline ${
+                lastBook
+                  ? "border border-border text-foreground"
+                  : "bg-primary text-primary-foreground"
+              }`}
+            >
+              <Plus className="h-4 w-4" /> New book
+            </Link>
+          </div>
         }
       />
 
