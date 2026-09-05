@@ -70,7 +70,7 @@ function StudyPage() {
       ),
     );
     const next = sorted[0];
-    if (next) void navigate({ to: "/study", search: { book: next.id }, replace: true });
+    if (next) void navigate({ to: "/study", search: { book: next.id, new: undefined }, replace: true });
   }, [bookId, wantsUpload, forceUpload, savedBooks, navigate]);
 
   const showUpload = wantsUpload || !bookId;

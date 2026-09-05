@@ -106,7 +106,7 @@ function LibraryPage() {
                 <div className="mt-5 flex items-center gap-2">
                   <Link
                     to="/study"
-                    search={{ book: b.id }}
+                    search={{ book: b.id, new: undefined }}
                     className="flex-1 rounded-xl bg-primary px-3 py-2 text-center text-sm font-medium text-primary-foreground no-underline"
                   >
                     Study

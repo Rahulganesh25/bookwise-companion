@@ -56,7 +56,7 @@ function DashboardPage() {
             {lastBook ? (
               <Link
                 to="/study"
-                search={{ book: lastBook.id }}
+                search={{ book: lastBook.id, new: undefined }}
                 className="flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground no-underline"
               >
                 <BookOpen className="h-4 w-4" /> Continue “{lastBook.title}”

@@ -29,7 +29,7 @@ export function SavedBooksCard({
   const rows = (books.data?.books ?? []).filter((b) => b.id !== currentBookId);
   if (!rows.length && !onUploadInstead) return null;
 
-  const open = (id: string) => navigate({ to: "/study", search: { book: id } });
+  const open = (id: string) => navigate({ to: "/study", search: { book: id, new: undefined } });
 
   return (
     <Panel>
