@@ -1,8 +1,12 @@
-import { useEffect, useRef } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { AppShell, PageHead } from "@/components/AppShell";
 import { BookProvider, useBook } from "@/lib/book-store";
 import { UploadCard } from "@/components/UploadCard";
+import { SavedBooksCard } from "@/components/SavedBooksCard";
+import { listBooks } from "@/lib/library.functions";
 import { TopicsSection } from "@/components/TopicSelector";
 import { LearnSection } from "@/components/LearnSection";
 import { EvaluateSection } from "@/components/EvaluateSection";
@@ -11,6 +15,7 @@ import { ResultsSection } from "@/components/ResultsSection";
 export const Route = createFileRoute("/_authenticated/study")({
   validateSearch: (search: Record<string, unknown>) => ({
     book: typeof search['book'] === "string" ? (search['book'] as string) : undefined,
+    new: search['new'] === true || search['new'] === "true" ? true : undefined,
   }),
   head: () => ({
     meta: [
@@ -38,14 +43,37 @@ export const Route = createFileRoute("/_authenticated/study")({
 
 function StudyPage() {
   const { book, stage, openSavedBook } = useBook();
-  const { book: bookId } = Route.useSearch();
+  const { book: bookId, new: forceUpload } = Route.useSearch();
   const openedRef = useRef<string | null>(null);
+  const autoRef = useRef(false);
+  const [wantsUpload, setWantsUpload] = useState(Boolean(forceUpload));
+  const navigate = useNavigate();
+
+  const fetchBooks = useServerFn(listBooks);
+  const saved = useQuery({ queryKey: ["books"], queryFn: () => fetchBooks() });
+  const savedBooks = saved.data?.books ?? [];
 
   useEffect(() => {
     if (!bookId || openedRef.current === bookId) return;
     openedRef.current = bookId;
     void openSavedBook(bookId);
   }, [bookId, openSavedBook]);
+
+  // No book chosen: open the most recently studied one instead of showing an
+  // empty upload box (the book lives in the account, not on this device).
+  useEffect(() => {
+    if (bookId || wantsUpload || forceUpload || autoRef.current || !savedBooks.length) return;
+    autoRef.current = true;
+    const sorted = [...savedBooks].sort((a, b) =>
+      String(b.last_studied_at ?? b.created_at).localeCompare(
+        String(a.last_studied_at ?? a.created_at),
+      ),
+    );
+    const next = sorted[0];
+    if (next) void navigate({ to: "/study", search: { book: next.id, new: undefined }, replace: true });
+  }, [bookId, wantsUpload, forceUpload, savedBooks, navigate]);
+
+  const showUpload = wantsUpload || !bookId;
 
   return (
     <AppShell>
@@ -56,9 +84,23 @@ function StudyPage() {
       />
 
 
-      <div className="mx-auto w-full max-w-3xl px-4 py-8">
-        <UploadCard />
+      <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-8">
+        {showUpload ? <UploadCard /> : null}
+        <SavedBooksCard
+          currentBookId={bookId}
+          compact={!showUpload}
+          {...(showUpload
+            ? {}
+            : {
+                onUploadInstead: () => {
+                  autoRef.current = true;
+                  setWantsUpload(true);
+                  void navigate({ to: "/study", search: { book: undefined, new: true } });
+                },
+              })}
+        />
       </div>
+
 
       {book && stage === "ready" ? (
         <>
